@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ウミガメのスープ タイムアタック</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="umigame.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4 33 11.5v15L20 34 7 26.5v-15z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M20 13l6.5 3.75v7.5L20 28l-6.5-3.75v-7.5z" fill="currentColor" opacity=".18" stroke="currentColor" stroke-width="1.6"/><path d="M20 4v9M33 11.5l-6.5 5.25M33 26.5l-6.5-2.25M20 34v-6M7 26.5l6.5-2.25M7 11.5l6.5 5.25" stroke="currentColor" stroke-width="1.6"/></svg>
+    <div><div class="name">ウミガメのスープ</div><div class="sub">TIME ATTACK</div></div>
+  </div>
+  <div class="who">
+    <span class="room-tag" id="roomTag" hidden></span>
+    <span class="user" id="userName"></span>
+    <button class="ghost" type="button" id="leaveBtn" hidden>部屋を出る</button>
+    <button class="ghost" type="button" id="logoutBtn" hidden>ログアウト</button>
+  </div>
+</header>
+
+<!-- ロビー -->
+<main class="lobby" id="lobby" hidden>
+  <section class="hero">
+    <svg class="waves" viewBox="0 0 800 400" aria-hidden="true" preserveAspectRatio="none"><g fill="none" stroke="currentColor" stroke-width="1.2"><path d="M0 300 C 120 260 220 340 340 300 S 560 260 680 300 S 800 320 800 320"/><path d="M0 330 C 120 290 220 370 340 330 S 560 290 680 330 S 800 350 800 350"/><path d="M0 360 C 120 320 220 400 340 360 S 560 320 680 360 S 800 380 800 380"/></g></svg>
+    <div class="hero-text">
+      <p class="eyebrow">水平思考ゲーム</p>
+      <h1>真相を、<br>いちばん早く。</h1>
+      <p class="lead">AIの出題者に「はい・いいえ」で答えられる質問をして、ふしぎな物語の真相を推理しよう。<br>みんな同じ問題に同時スタート。正解までのタイムで勝負！</p>
+      <div class="legend">
+        <span class="stamp yes">はい</span><span class="stamp no">いいえ</span><span class="stamp na">関係ありません</span><span class="stamp part">部分的にはい</span>
+      </div>
+    </div>
+    <form class="join card" id="joinForm" autocomplete="off">
+      <h2>あいことばで入る</h2>
+      <p class="hint">先生が教えてくれた、日本語のあいことばを入れてね。</p>
+      <input class="word-input" id="joinWord" maxlength="12" placeholder="ふしぎなとうだい" spellcheck="false">
+      <div class="err" id="joinErr"></div>
+      <button class="primary big" type="submit">入る</button>
+    </form>
+  </section>
+
+  <section class="steps">
+    <div class="step"><span class="num">1</span><div><b>問題を読む</b><p>ふしぎな出来事が書いてあるよ。</p></div></div>
+    <div class="step"><span class="num">2</span><div><b>質問する</b><p>「はい・いいえ」で答えられる質問だけ。</p></div></div>
+    <div class="step"><span class="num">3</span><div><b>答えを言う</b><p>わかったら、なぜそうなったかを文章で。</p></div></div>
+    <div class="step"><span class="num">4</span><div><b>タイムで勝負</b><p>正解までの時間が短い人が上位！</p></div></div>
+  </section>
+
+  <section class="create card" id="createBox" hidden>
+    <div class="create-head">
+      <h2>部屋をつくる <span class="tag">先生</span></h2>
+      <p class="hint">問題をえらんで、あいことばを決めてね。生徒はあいことばで入ります。</p>
+    </div>
+    <div class="problems" id="problemList"></div>
+    <form class="create-row" id="createForm" autocomplete="off">
+      <label>あいことば<input class="word-input sm" id="createWord" maxlength="12" placeholder="ひらがな・漢字で2〜12文字" spellcheck="false"></label>
+      <button class="ghost" type="button" id="diceBtn">おまかせ</button>
+      <button class="primary" type="submit">部屋をつくる</button>
+      <div class="err" id="createErr"></div>
+    </form>
+  </section>
+</main>
+
+<!-- 待合室 -->
+<main class="waiting" id="waiting" hidden>
+  <div class="wait-card card">
+    <p class="eyebrow">あいことば</p>
+    <div class="big-word" id="waitWord"></div>
+    <div class="wait-problem"><span class="lv" id="waitLevel"></span><span id="waitTitle"></span></div>
+    <div class="players" id="waitPlayers"></div>
+    <div class="host-only" id="waitHost" hidden>
+      <button class="primary huge" type="button" id="startBtn">スタートの合図を出す</button>
+      <div class="change"><select id="waitSelect"></select><button class="ghost" type="button" id="waitChange">問題を変える</button></div>
+    </div>
+    <p class="waiting-msg" id="waitMsg"><span class="dot"></span>先生の合図を待っています…</p>
+    <div class="err" id="waitErr"></div>
+  </div>
+</main>
+
+<!-- プレイ -->
+<main class="play" id="play" hidden>
+  <aside class="col left">
+    <div class="card problem-card">
+      <div class="p-head"><span class="lv" id="pLevel"></span><h2 id="pTitle"></h2></div>
+      <p class="story" id="pStory"></p>
+    </div>
+    <div class="card rules">
+      <h3>答えの見かた</h3>
+      <ul>
+        <li><span class="stamp yes">はい</span><span class="stamp no">いいえ</span>そのとおり／ちがう</li>
+        <li><span class="stamp part">部分的にはい</span>一部だけ合っている</li>
+        <li><span class="stamp na">関係ありません</span>真相に関係ない</li>
+        <li><span class="badge-key">重要</span>真相のかぎに近い質問</li>
+      </ul>
+    </div>
+  </aside>
+
+  <section class="col center card chat-card">
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab on" id="tabAsk" role="tab">質問する</button>
+      <button type="button" class="tab" id="tabGuess" role="tab">答えを言う</button>
+    </div>
+    <div class="log" id="log">
+      <div class="log-empty" id="logEmpty">
+        <p>まずは質問してみよう</p>
+        <span>例：「男は大人ですか？」「それは夜の出来事ですか？」</span>
+      </div>
+    </div>
+    <form class="composer" id="composer" autocomplete="off">
+      <textarea id="input" rows="1" maxlength="120" placeholder="はい・いいえで答えられる質問を書いてね（Enterで送る）"></textarea>
+      <button class="primary" type="submit" id="sendBtn">質問する</button>
+    </form>
+    <div class="err pad" id="playErr"></div>
+
+    <div class="result" id="result" hidden>
+      <div class="result-in">
+        <p class="eyebrow" id="resEyebrow">正解！</p>
+        <div class="res-time" id="resTime"></div>
+        <div class="res-sub" id="resSub"></div>
+        <div class="truth">
+          <h3>真相</h3>
+          <p id="resTruth"></p>
+        </div>
+        <button class="ghost" type="button" id="resLog">質問の記録を見る</button>
+      </div>
+    </div>
+  </section>
+
+  <aside class="col right">
+    <div class="card timer-card">
+      <p class="eyebrow">経過時間</p>
+      <div class="timer" id="timer">0:00</div>
+      <div class="stats"><div><b id="statQ">0</b><span>質問</span></div><div><b id="statG">0</b><span>回答</span></div></div>
+    </div>
+    <div class="card rank-card">
+      <h3>ランキング <span class="live">LIVE</span></h3>
+      <ol class="rank" id="rank"></ol>
+    </div>
+    <div class="card host-card" id="hostBox" hidden>
+      <h3>先生のそうさ</h3>
+      <button class="danger" type="button" id="endBtn">終わりにして真相を見せる</button>
+      <div class="change" id="nextBox" hidden><select id="nextSelect"></select><button class="primary" type="button" id="nextBtn">この問題で次へ</button></div>
+    </div>
+  </aside>
+</main>
+
+<div class="count" id="count" hidden><div class="count-n" id="countN">3</div><p>問題が開きます</p></div>
+<div class="boot" id="boot"><p id="bootMsg">読みこみ中…</p></div>
+<div class="confetti" id="confetti" aria-hidden="true"></div>
+
+<script>
+window.BlockAuthOptions = { noBack: true, lead: 'ウミガメのスープで遊ぶには、教室のIDとパスワードでログインしてね。' };
+</script>
+<script src="/app/login.js"></script>
+<script src="umigame.js"></script>
+</body>
+</html>
