@@ -62,6 +62,20 @@ ok(r.room.problem.story && !r.room.truth, '始まると問題文が見える。�
 const key = 'ug:r:ふしぎなとうだい';
 const room = JSON.parse(store.get(key)); room.startAt = Date.now() - 65000; store.set(key, JSON.stringify(room));
 
+r = await U({ action: 'state', word: 'ふしぎなとうだい' }, S1);
+ok(r.room.hints.length === 0 && r.room.hostHints === null, '生徒には、送られる前のヒントは見えない');
+r = await U({ action: 'hint', word: 'ふしぎなとうだい', level: 1 }, S1);
+ok(r.status === 403, '生徒はヒントを送れない');
+r = await U({ action: 'state', word: 'ふしぎなとうだい' }, T);
+ok(r.room.hostHints.length === 3 && r.room.hostHints.every((h) => h.text && !h.sent), '先生には3段階のヒントが見える');
+r = await U({ action: 'hint', word: 'ふしぎなとうだい', level: 2 }, T);
+ok(r.ok && r.room.hostHints[1].sent && !r.room.hostHints[0].sent, '先生がえらんだヒント（2）を送れる');
+await U({ action: 'hint', word: 'ふしぎなとうだい', level: 2 }, T);
+r = await U({ action: 'state', word: 'ふしぎなとうだい' }, S2);
+ok(r.room.hints.length === 1 && r.room.hints[0].level === 2 && r.room.hints[0].text, '全員にヒントが届く（同じヒントは2回入らない）');
+r = await U({ action: 'hint', word: 'ふしぎなとうだい', level: 9 }, T);
+ok(!r.ok, 'ないヒントは送れない');
+
 aiReply = '{"answer":"いいえ","important":false,"comment":"別の角度から考えよう"}';
 r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '男は運動のために階段を使う？', history: [{ q: '男は子ども？', a: 'いいえ' }] }, S1);
 ok(r.ok && r.answer === 'いいえ' && r.comment, '質問にAIが はい・いいえ で答える');
@@ -78,7 +92,7 @@ ok(r.ok && !r.correct && !r.truth, '不正解のときは真相を見せない')
 aiReply = '{"correct":true,"hit":1,"feedback":"正解！"}';
 r = await U({ action: 'guess', word: 'ふしぎなとうだい', guess: '背が低くて10階のボタンに手がとどかない', questions: 5, guesses: 2 }, S1);
 ok(r.ok && r.correct && r.truth && r.done.time >= 65000 && r.done.questions === 5, '正解すると、サーバーの時計で計った時間と真相が返る');
-ok(r.room.players[0].name === 'はると' && r.room.players[0].rank === 1, 'ランキングの1位になる');
+ok(r.room.players[0].name === 'はると' && r.room.players[0].rank === 1 && r.done.hints === 1, 'ランキングの1位になる（正解までに出ていたヒントの数も残る）');
 r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: 'まだ聞ける？' }, S1);
 ok(!r.ok, '正解したあとは質問できない');
 r = await U({ action: 'state', word: 'ふしぎなとうだい' }, S2);
@@ -99,4 +113,4 @@ ok(!r.ok, '終わったあとは答えられない');
 r = await U({ action: 'create', word: 'ふしぎなとうだい', problemId: 'rain' }, T);
 ok(r.ok, '終わった部屋のあいことばは、また使える');
 r = await U({ action: 'next', word: 'ふしぎなとうだい', problemId: 'umigame' }, T);
-ok(r.ok && r.room.phase === 'waiting' && r.room.players.every((p) => !p.done), '先生は次の問題に切りかえられる（記録はリセット）');
+ok(r.ok && r.room.phase === 'waiting' && r.room.players.every((p) => !p.done) && r.room.hints.length === 0, '先生は次の問題に切りかえられる（記録とヒントはリセット）');

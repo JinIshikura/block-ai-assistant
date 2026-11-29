@@ -49,7 +49,7 @@ function view(room, s) {
   const me = room.players[s.id] || null;
   const players = Object.entries(room.players).map(([id, v]) => ({
     name: v.name, role: v.role, me: id === s.id, joined: v.joined,
-    done: v.done ? { time: v.done.time, questions: v.done.questions, guesses: v.done.guesses } : null
+    done: v.done ? { time: v.done.time, questions: v.done.questions, guesses: v.done.guesses, hints: v.done.hints || 0 } : null
   }));
   players.sort((a, b) => {
     if (a.done && b.done) return a.done.time - b.done.time || a.done.questions - b.done.questions;
@@ -65,7 +65,10 @@ function view(room, s) {
     problem: publicProblem(p, room.phase !== 'waiting'),
     players,
     me: { joined: !!me, done: me && me.done ? me.done : null },
-    truth: showTruth && p ? p.truth : null
+    truth: showTruth && p ? p.truth : null,
+    // 先生が送ったヒント（全員に見える）。部屋をつくった先生には、送る前のヒントも見せる
+    hints: (room.hints || []).filter((l) => p && p.hints[l - 1]).map((l) => ({ level: l, text: p.hints[l - 1] })),
+    hostHints: room.hostId === s.id && p ? p.hints.map((text, i) => ({ level: i + 1, text, sent: (room.hints || []).includes(i + 1) })) : null
   };
 }
 
@@ -213,6 +216,16 @@ export async function onRequestPost({ request, env }) {
     if (!(await putRoom(env, room))) return fail('終わりにできませんでした。もう一度押してね', 503);
     return json({ ok: true, now: Date.now(), room: view(room, s) });
   }
+  if (action === 'hint') {
+    if (!host) return fail('ヒントを送れるのは、部屋をつくった先生だけです', 403);
+    if (room.phase !== 'playing') return fail('ヒントは問題の時間中だけ送れます');
+    const lv = Number(b.level);
+    if (!p || !p.hints[lv - 1]) return fail('ヒントをえらんでね');
+    room.hints = room.hints || [];
+    if (!room.hints.includes(lv)) room.hints.push(lv);
+    if (!(await putRoom(env, room))) return fail('ヒントを送れませんでした。もう一度押してね', 503);
+    return json({ ok: true, now: Date.now(), room: view(room, s) });
+  }
   if (action === 'next') {
     if (!host) return fail('問題を変えられるのは、部屋をつくった先生だけです', 403);
     const np = findProblem(b.problemId);
@@ -222,6 +235,7 @@ export async function onRequestPost({ request, env }) {
     room.phase = 'waiting';
     room.startAt = 0;
     room.endedAt = 0;
+    room.hints = [];
     Object.values(room.players).forEach((v) => { delete v.done; });
     if (!(await putRoom(env, room))) return fail('問題を変えられませんでした。もう一度押してね', 503);
     return json({ ok: true, now: Date.now(), room: view(room, s) });
@@ -256,7 +270,8 @@ export async function onRequestPost({ request, env }) {
       const done = {
         time: now - room.startAt, at: now,
         questions: Math.max(0, Math.min(999, Number(b.questions) || 0)),
-        guesses: Math.max(1, Math.min(99, Number(b.guesses) || 1))
+        guesses: Math.max(1, Math.min(99, Number(b.guesses) || 1)),
+        hints: (room.hints || []).length
       };
       try { await env.USERS.put(winKey(room.rid, s.id), JSON.stringify(done), { expirationTtl: ROOM_TTL }); } catch (e) { /* 部屋の記録で足りる */ }
       // 書くときは最新の部屋を読みなおして、自分の記録だけ足す

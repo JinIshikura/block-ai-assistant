@@ -14,7 +14,7 @@
 
   const S = {
     user: null, word: '', room: null, offset: 0, rid: '', chat: [], questions: 0, guesses: 0,
-    mode: 'ask', busy: false, problems: [], pick: '', poll: 0, needJoin: false, needWin: false, hideResult: false, shownCount: false
+    mode: 'ask', busy: false, problems: [], pick: '', poll: 0, needJoin: false, needWin: false, hideResult: false, shownCount: false, seenHints: [], hintArmed: 0
   };
 
   // ------------------------------------------------------------ 共通
@@ -141,14 +141,14 @@
     applyRoom(d, word);
   }
   function loadChat() {
-    S.chat = []; S.questions = 0; S.guesses = 0; S.hideResult = false; S.shownCount = false;
+    S.chat = []; S.questions = 0; S.guesses = 0; S.hideResult = false; S.shownCount = false; S.seenHints = [];
     try {
       const raw = sessionStorage.getItem('ug:chat:' + S.rid);
-      if (raw) { const o = JSON.parse(raw); S.chat = o.chat || []; S.questions = o.questions || 0; S.guesses = o.guesses || 0; S.hideResult = !!o.hideResult; S.shownCount = !!o.shownCount; }
+      if (raw) { const o = JSON.parse(raw); S.chat = o.chat || []; S.questions = o.questions || 0; S.guesses = o.guesses || 0; S.hideResult = !!o.hideResult; S.shownCount = !!o.shownCount; S.seenHints = o.seenHints || []; }
     } catch (e) { /* noop */ }
   }
   function saveChat() {
-    try { sessionStorage.setItem('ug:chat:' + S.rid, JSON.stringify({ chat: S.chat.filter((m) => !m.pending), questions: S.questions, guesses: S.guesses, hideResult: S.hideResult, shownCount: S.shownCount })); } catch (e) { /* noop */ }
+    try { sessionStorage.setItem('ug:chat:' + S.rid, JSON.stringify({ chat: S.chat.filter((m) => !m.pending), questions: S.questions, guesses: S.guesses, hideResult: S.hideResult, shownCount: S.shownCount, seenHints: S.seenHints })); } catch (e) { /* noop */ }
   }
   function applyRoom(d, word) {
     if (d.now) S.offset = d.now - Date.now();
@@ -249,6 +249,8 @@
     $('endBtn').hidden = r.phase !== 'playing';
     $('nextBox').hidden = r.phase !== 'ended';
     renderRank();
+    renderHints();
+    renderHostHints();
     renderLog();
     renderResult();
     updateComposer();
@@ -264,12 +266,80 @@
       li.appendChild(el('span', 'nm', label(p)));
       if (p.done) {
         const tm = el('span', 'tm', fmt(p.done.time, true));
-        tm.appendChild(el('small', '', '質問' + p.done.questions + '回'));
+        tm.appendChild(el('small', '', '質問' + p.done.questions + '回' + (p.done.hints ? ' ・ヒント' + p.done.hints : '')));
         li.appendChild(tm);
       } else li.appendChild(el('span', 'thinking', r.phase === 'ended' ? '–' : '考え中…'));
       ol.appendChild(li);
     });
   }
+  // ------------------------------------------------------------ ヒント
+  function renderHints() {
+    const r = S.room;
+    const hints = (r.hints || []).slice().sort((a, b) => a.level - b.level);
+    $('hintCard').hidden = !hints.length;
+    const ol = $('hintList');
+    ol.textContent = '';
+    hints.forEach((h) => {
+      const li = el('li');
+      li.appendChild(el('span', 'hl l' + h.level, 'ヒント' + h.level));
+      li.appendChild(el('span', '', h.text));
+      ol.appendChild(li);
+    });
+    const fresh = hints.filter((h) => !S.seenHints.includes(h.level));
+    if (!fresh.length) return;
+    S.seenHints = S.seenHints.concat(fresh.map((h) => h.level));
+    saveChat();
+    if (r.isHost || r.phase !== 'playing') return;
+    const card = $('hintCard');
+    card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+    toast('先生から ヒント' + fresh.map((h) => h.level).join('・') + ' が届いたよ！');
+  }
+  let toastTimer = 0;
+  function toast(text) {
+    const t = $('toast');
+    t.textContent = text;
+    t.hidden = false;
+    t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
+  }
+  // 先生：送る前のヒントを見て、えらんで送る（まちがい防止に、もう一度押すと送る）
+  function renderHostHints() {
+    const r = S.room;
+    const list = r.hostHints || [];
+    $('hintSend').hidden = !r.isHost || r.phase !== 'playing' || !list.length;
+    const box = $('hintBtns');
+    box.textContent = '';
+    list.forEach((h) => {
+      const row = el('div', 'hs-row' + (h.sent ? ' sent' : ''));
+      const top = el('div', 'hs-top');
+      top.appendChild(el('span', 'hl l' + h.level, 'ヒント' + h.level));
+      const btn = el('button', h.sent ? 'ghost' : 'primary' + (S.hintArmed === h.level ? ' armed' : ''), h.sent ? '送信済み' : S.hintArmed === h.level ? 'もう一度押して送る' : '送る');
+      btn.type = 'button';
+      btn.disabled = h.sent;
+      btn.addEventListener('click', () => sendHint(h.level));
+      top.appendChild(btn);
+      row.appendChild(top);
+      row.appendChild(el('p', '', h.text));
+      box.appendChild(row);
+    });
+  }
+  let armTimer = 0;
+  async function sendHint(level) {
+    if (S.hintArmed !== level) {
+      S.hintArmed = level;
+      renderHostHints();
+      clearTimeout(armTimer);
+      armTimer = setTimeout(() => { S.hintArmed = 0; if (S.room) renderHostHints(); }, 3000);
+      return;
+    }
+    S.hintArmed = 0;
+    clearTimeout(armTimer);
+    const d = await api('hint', { word: S.word, level });
+    if (!d.ok) { $('playErr').textContent = d.error; renderHostHints(); return; }
+    applyRoom(d);
+  }
+
   function renderLog() {
     const log = $('log');
     log.textContent = '';

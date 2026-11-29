@@ -180,6 +180,29 @@ h1,h2,h3{margin:0}
 .host-card .change{flex-direction:column;align-items:stretch}
 .host-card select{max-width:none}
 
+/* ヒント */
+.hint-card{padding:18px 22px;border-color:#E2C68E;background:#FFFCF4}
+.hint-card h3{font-size:15px;margin-bottom:10px;color:#7A5715;display:flex;align-items:center;gap:8px}
+.hint-card.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%{box-shadow:0 0 0 0 rgba(183,134,44,.7)}60%{box-shadow:0 0 0 10px rgba(183,134,44,0)}100%{box-shadow:none}}
+.hint-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.hint-list li{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.7}
+.hl{flex:none;font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;margin-top:2px;white-space:nowrap}
+.hl.l1{background:var(--sea-l);color:var(--sea-d)}
+.hl.l2{background:var(--gold-l);color:#7A5715;border:1px solid #E2C68E}
+.hl.l3{background:var(--gold);color:#fff}
+.toast{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:3;background:var(--gold);color:#fff;font-weight:700;border-radius:999px;padding:8px 22px;box-shadow:0 8px 24px -10px rgba(13,27,42,.5);animation:drop .4s ease-out;white-space:nowrap}
+@keyframes drop{from{transform:translate(-50%,-14px);opacity:0}to{transform:translate(-50%,0);opacity:1}}
+.hint-send{display:flex;flex-direction:column;gap:8px;padding-bottom:6px;border-bottom:1px solid #EEEAE1;margin-bottom:4px}
+#hintBtns{display:flex;flex-direction:column;gap:8px}
+.hs-title{margin:0;font-size:13px;font-weight:700;color:var(--ink2)}
+.hs-row{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;background:#FBFAF7}
+.hs-row.sent{background:#F3F1EB;opacity:.75}
+.hs-row p{margin:0;font-size:13px;line-height:1.6}
+.hs-row .hs-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.hs-row button{min-height:32px;padding:0 14px;border-radius:9px;font-size:13px}
+.hs-row button.armed{background:var(--gold)}
+
 /* カウントダウン・読みこみ */
 .count{position:fixed;inset:0;background:rgba(243,241,235,.96);z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .count-n{font-family:var(--mincho);font-weight:800;font-size:200px;line-height:1;color:var(--ink);animation:pop .9s ease-out}

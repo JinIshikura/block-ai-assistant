@@ -89,6 +89,10 @@
       <div class="p-head"><span class="lv" id="pLevel"></span><h2 id="pTitle"></h2></div>
       <p class="story" id="pStory"></p>
     </div>
+    <div class="card hint-card" id="hintCard" hidden>
+      <h3>先生からのヒント</h3>
+      <ol class="hint-list" id="hintList"></ol>
+    </div>
     <div class="card rules">
       <h3>答えの見かた</h3>
       <ul>
@@ -101,6 +105,7 @@
   </aside>
 
   <section class="col center card chat-card">
+    <div class="toast" id="toast" hidden></div>
     <div class="tabs" role="tablist">
       <button type="button" class="tab on" id="tabAsk" role="tab">質問する</button>
       <button type="button" class="tab" id="tabGuess" role="tab">答えを言う</button>
@@ -143,6 +148,10 @@
     </div>
     <div class="card host-card" id="hostBox" hidden>
       <h3>先生のそうさ</h3>
+      <div class="hint-send" id="hintSend" hidden>
+        <p class="hs-title">ヒントを全員に送る</p>
+        <div id="hintBtns"></div>
+      </div>
       <button class="danger" type="button" id="endBtn">終わりにして真相を見せる</button>
       <div class="change" id="nextBox" hidden><select id="nextSelect"></select><button class="primary" type="button" id="nextBtn">この問題で次へ</button></div>
     </div>
