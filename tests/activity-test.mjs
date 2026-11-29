@@ -16,7 +16,7 @@ let aiPrompt = null;
 globalThis.fetch = async (url, opt) => {
   const u = String(url);
   if (u.endsWith('/learn/course.json')) return { json: async () => JSON.parse(fs.readFileSync('/home/claude/block-ai-assistant/public/learn/course.json', 'utf8')) };
-  if (u.startsWith('https://api.anthropic.com/')) { aiPrompt = JSON.parse(opt.body); return { ok: true, json: async () => ({ content: [{ type: 'text', text: '本日は学習モードでレッスン1に取り組みました。' + 'あ'.repeat(200) }] }) }; }
+  if (u.startsWith('https://api.anthropic.com/')) { aiPrompt = JSON.parse(opt.body); return { ok: true, json: async () => ({ content: [{ type: 'text', text: '本日は学習モードでレッスン1に取り組みました。' + 'あ'.repeat(200) }], stop_reason: 'end_turn' }) }; }
   throw new Error('unexpected fetch ' + u);
 };
 const req = (path, body, opt = {}) => new Request('https://x.pages.dev' + path, { method: 'POST', headers: Object.assign({ 'content-type': opt.ct || 'application/json' }, opt.token ? { authorization: 'Bearer ' + opt.token } : {}, opt.cookie ? { cookie: 'bai_s=' + opt.cookie } : {}, opt.origin ? { origin: opt.origin } : {}), body: JSON.stringify(body) });

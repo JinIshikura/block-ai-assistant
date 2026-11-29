@@ -239,17 +239,18 @@ async function writeReport(env, lines, memo) {
     '・先生のメモがあれば、いちばん大事な情報として必ず入れる。'
   ].join('\n');
   const user = '【その日の記録】\n' + (lines.length ? lines.map((l) => '・' + l).join('\n') : '（記録なし）') + '\n\n【先生のひとことメモ】\n' + (memo || '（なし）') + '\n\n報告文だけを書いてください。';
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     try {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({ model: MODEL, max_tokens: 1200, system, messages: [{ role: 'user', content: user }] })
+        body: JSON.stringify({ model: MODEL, max_tokens: 8000, system, messages: [{ role: 'user', content: user }] })
       });
       if (!r.ok) continue;
       const d = await r.json();
       const text = (d.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim();
-      if (text) return text;
+      // 途中で切れた文（考える量が多くて上限に届いたときなど）は使わず、もう一度作る
+      if (text && d.stop_reason !== 'max_tokens' && text.replace(/\s/g, '').length >= 150) return text;
     } catch (e) { /* もう一度 */ }
   }
   return '';
