@@ -19,7 +19,7 @@ async function buttonsFor(version) {
 (async () => {
   const upd = config.menu.buttons.find((b) => b.view === 'update');
   ok(upd && upd.onlyBelow === config.latestExtension && config.latestExtension === manifest.version, '最新版の番号が、拡張機能・お知らせのボタン・config でそろっている（' + manifest.version + '）');
-  const zipManifest = JSON.parse(execSync('unzip -p ' + R + 'public/download/block-ai-extension.zip manifest.json').toString());
+  const zipManifest = JSON.parse(execSync('unzip -p ' + R + 'public/download/block-ai-extension.zip block-ai-extension/manifest.json').toString());
   ok(zipManifest.version === manifest.version, 'サーバーで配るZIPが最新版（tools/pack-extension.sh で作りなおす）');
   const old = await buttonsFor('0.15.0');
   ok(old.some((t) => /新しい拡張機能/.test(t)), '古い拡張機能では「新しい拡張機能があります」が出る');

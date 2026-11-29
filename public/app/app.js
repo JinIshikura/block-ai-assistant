@@ -2992,7 +2992,7 @@
       + '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="udl" href="/download/block-ai-extension.zip" download="block-ai-extension.zip" style="flex:1;text-align:center;text-decoration:none;background:#7C4FD0;color:#fff;font-weight:700;border-radius:10px;padding:12px 16px">ダウンロードする</a>'
       + '<button class="ulater" type="button" style="font:inherit;border:1.5px solid #C5CCD6;background:#fff;border-radius:10px;padding:10px 16px;cursor:pointer">あとで</button></div>'
       + '<ol class="usteps" hidden style="margin:0;padding-left:1.4em;background:#F6F7F9;border-radius:10px;padding:12px 12px 12px 2em">'
-      + '<li>ダウンロードしたZIPを開いて（展開して）、中のファイルを、いま使っている拡張機能のフォルダに上書きする</li>'
+      + '<li>ダウンロードしたZIPを右クリックして「すべて展開」する。できた「block-ai-extension」フォルダの中のファイルを、いま使っている拡張機能のフォルダに上書きする</li>'
       + '<li>アドレスバーに <b>chrome://extensions</b> と入れて開き、「ブロックAIアシスタント」の 🔄（再読み込み）を押す</li>'
       + '<li>Scratchのページを読みこみ直す（作品は先に保存してね）</li></ol>'
       + '</div>';
