@@ -56,6 +56,7 @@ r = await C({ action: 'report', id: 'kid1', date, memo: 'となりの子に教�
 ok(r.ok && /本日は/.test(r.text), '報告文を作る');
 const sent = JSON.stringify(aiPrompt);
 ok(/となりの子に教えていた/.test(sent) && /200〜300文字/.test(sent) && !/たろう/.test(sent) && !/kid1/.test(sent), 'AIには記録とメモだけをわたし、名前やIDはわたさない');
+ok(/文字で指示して動かす練習/.test(sent) && !/move\(|l1e1/.test(JSON.stringify(aiPrompt.messages)), 'AIには、プログラミングを知らない人向けの説明をわたし、コードの言葉はわたさない');
 r = await C({ action: 'day', id: 'kid1', date }, { token: T });
 ok(r.saved && /本日は/.test(r.saved.text) && r.saved.memo === 'となりの子に教えていた', '作った報告文とメモは保存され、あとで開ける');
 await C({ action: 'save', id: 'kid1', date, text: '直した文', memo: 'メモ' }, { token: T });

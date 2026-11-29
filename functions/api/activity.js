@@ -94,7 +94,7 @@ export async function onRequestPost({ request, env }) {
     const facts = await collect(env, D, request, id, date);
     const lines = summaryLines(facts);
     if (!lines.length && !memo) return fail('この日の記録がありません。先生のひとことメモを書けば、それをもとに作れます。');
-    const text = await writeReport(env, lines, memo);
+    const text = await writeReport(env, factsForAi(facts), memo);
     if (!text) return fail('報告文を作れませんでした。もう一度ためしてください。', 502);
     await D.prepare('INSERT OR REPLACE INTO reports (sid, date, memo, text, at) VALUES (?, ?, ?, ?, ?)').bind(id, date, memo, text, Date.now()).run();
     return json(request, { ok: true, text, summary: lines });
@@ -109,7 +109,7 @@ async function courseIndex(request) {
   try {
     const c = await fetch(new URL('/learn/course.json', request.url).toString()).then((r) => r.json());
     const map = {};
-    c.steps.forEach((st) => st.lessons.forEach((l) => l.exercises.forEach((e) => { map[e.id] = { title: e.title, lesson: l.title, quiz: e.type === 'quiz', dojo: !!l.dojo }; })));
+    c.steps.forEach((st) => st.lessons.forEach((l) => l.exercises.forEach((e) => { map[e.id] = { title: e.title, lesson: l.title, parent: l.parent || '', quiz: e.type === 'quiz', dojo: !!l.dojo }; })));
     return map;
   } catch (e) { return {}; }
 }
@@ -128,7 +128,7 @@ async function collect(env, D, request, id, date) {
   const learn = exIds.map((ex) => {
     const evs = learnEv.filter((e) => e.ex === ex);
     const info = idx[ex] || { title: ex, lesson: '' };
-    return { ex, title: info.title, lesson: info.lesson, quiz: !!info.quiz, dojo: !!info.dojo, cleared: cleared.includes(ex), tries: evs.length || (p.tries || {})[ex] || 1, hints: Math.max(0, ...evs.map((e) => Number(e.hints) || 0)) };
+    return { ex, title: info.title, lesson: info.lesson, parent: info.parent || '', quiz: !!info.quiz, dojo: !!info.dojo, cleared: cleared.includes(ex), tries: evs.length || (p.tries || {})[ex] || 1, hints: Math.max(0, ...evs.map((e) => Number(e.hints) || 0)) };
   });
   // 作品づくり（作品ごとに、最初と最後）
   const proj = {};
@@ -175,6 +175,31 @@ function summaryLines(f) {
   return out;
 }
 
+// AIにわたす要点：プログラミングを知らない保護者向けに、何をしていたかが目に浮かぶ材料にする
+//  （問題の名前やコードの言葉は使わず、レッスンの「保護者向けの説明」を使う）
+const hasCode = (t) => /[A-Za-z_]+\(|[()=<>\[\]]|\b(if|for|while|def|print|say|move|wait)\b/i.test(String(t));
+function factsForAi(f) {
+  const out = [];
+  if (f.learn.length) {
+    const byLesson = {};
+    f.learn.forEach((x) => { const k = x.lesson || 'その他'; (byLesson[k] = byLesson[k] || { parent: x.parent, ok: 0, all: 0, dojo: x.dojo, hard: [] }); const g = byLesson[k]; g.all++; if (x.cleared) g.ok++; if (!x.quiz && (x.tries >= 3 || !x.cleared)) g.hard.push(x); });
+    Object.keys(byLesson).forEach((k) => {
+      const g = byLesson[k];
+      out.push('学習：' + (g.parent || k) + (g.dojo ? '（ヒントの少ない、自分で組み立てる課題）' : '') + '。この日 ' + g.ok + '問クリア');
+      g.hard.slice(0, 2).forEach((x) => out.push('　└ 苦労したところ：' + (hasCode(x.title) ? 'このレッスンの問題の1つ' : '「' + x.title + '」') + 'で' + x.tries + '回挑戦し、' + (x.cleared ? '最後は自分でクリアした' : 'まだクリアできていない')));
+    });
+    const hints = f.learn.reduce((a, x) => a + x.hints, 0);
+    if (hints) out.push('ヒントを見ながら考えた回数：' + hints + '回');
+  }
+  f.projects.forEach((p) => {
+    const d = p.blocks[1] - p.blocks[0], ds = p.sprites[1] - p.sprites[0];
+    out.push('自分の作品づくり：作品名「' + p.title + '」。' + (d > 15 ? 'プログラムを大きく作り進めた' : d > 0 ? 'プログラムを少し作り進めた' : d < 0 ? 'プログラムを整理して作りなおしていた' : '作品をためしたり直したりしていた') + (ds > 0 ? '。登場するキャラクターを' + ds + 'つ増やした' : '') + (p.minutes ? '（約' + p.minutes + '分取り組んだ）' : ''));
+  });
+  if (f.ai.length) out.push('AIの先生に自分から相談した内容（要点）：' + f.ai.slice(0, 5).join('／'));
+  if (f.awaySec !== null) { const m = Math.round(f.awaySec / 60); out.push('集中のようす（目安）：' + (m < 5 ? '最後まで集中できていた' : m < 15 ? 'ときどき別のページを見ていた' : '集中が途切れる時間があった')); }
+  return out;
+}
+
 async function writeReport(env, lines, memo) {
   const system = [
     'あなたは小中学生向けプログラミング教室の先生の助手です。保護者に送る、その日の授業のようすの報告文を書きます。',
@@ -183,7 +208,9 @@ async function writeReport(env, lines, memo) {
     '・子どもの名前は書かない。「本日は」から書き始める。',
     '・できたことを具体的に書き、まだ難しかったことや次にがんばることも、前向きな言い方ではっきり書く。',
     '・記録とメモにないことは書かない。数字は必要なものだけ（ブロック数などは「大きく作り進めた」のように言いかえてよい）。',
-    '・プログラミングの言葉は、保護者にわかる言い方にする（例：変数→点数などを覚えておく箱）。',
+    '・読む保護者はプログラミングを知らない。プログラミング用語・英語の命令名・記号は使わず、子どもが画面の中で何をしていたか、何ができるようになったかが目に浮かぶように書く（例：「ネコのキャラクターが、矢印キーで左右に動くようにしました」「落ちてくるリンゴをキャッチすると点数が増えるゲームを作りました」）。',
+    '・必要なら、身近なたとえを1つだけ使ってよい（例：ロボットに順番に指示を出すように）。',
+    '・この教室は、ブロックを並べるScratchから、文字で書くPythonへ進む練習をしている。そのことにふれてもよい。',
     '・集中のようすは、目安として一言だけ。何分離れていたかなどの数字や、見ていたページのことは書かない。',
     '・AIへの相談は、何について自分で調べ考えたか、という書き方にする。質問の文をそのまま引用しない。',
     '・先生のメモがあれば、いちばん大事な情報として必ず入れる。'
