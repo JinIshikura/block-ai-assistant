@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>おえかきあてっこ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="oekaki.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M27.5 6.5l6 6L15 31l-8 2 2-8z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M24 10l6 6" stroke="currentColor" stroke-width="2.2"/><path d="M9 25l6 6" stroke="currentColor" stroke-width="1.6"/></svg>
+    <div><div class="name">おえかきあてっこ</div><div class="sub">DRAW &amp; GUESS</div></div>
+  </div>
+  <div class="who">
+    <span class="room-tag" id="roomTag" hidden></span>
+    <span class="user" id="userName"></span>
+    <button class="ghost" type="button" id="leaveBtn" hidden>部屋を出る</button>
+    <button class="ghost" type="button" id="logoutBtn" hidden>ログアウト</button>
+  </div>
+</header>
+
+<!-- ロビー -->
+<main class="lobby" id="lobby" hidden>
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow">お絵かき当てゲーム</p>
+      <h1>描いて、<br>当てて、競え。</h1>
+      <p class="lead">AIが出したお題を、順番に1人が絵で描くよ。<br>ほかのみんなは、絵を見て答えをチャットに入力。早く当てるほど高得点！</p>
+      <div class="doodle" aria-hidden="true">
+        <svg viewBox="0 0 320 90"><path d="M10 70 C 40 20, 70 20, 90 60 S 140 90, 160 40 S 220 10, 240 50 S 290 80, 310 30" fill="none" stroke="#0F5C63" stroke-width="5" stroke-linecap="round"/><circle cx="40" cy="30" r="10" fill="none" stroke="#B7862C" stroke-width="5"/><path d="M200 70 l20 -30 l20 30 z" fill="none" stroke="#B42318" stroke-width="5" stroke-linejoin="round"/></svg>
+      </div>
+    </div>
+    <form class="join card" id="joinForm" autocomplete="off">
+      <h2>あいことばで入る</h2>
+      <p class="hint">先生が教えてくれた、日本語のあいことばを入れてね。</p>
+      <input class="word-input" id="joinWord" maxlength="12" placeholder="あおいくじら" spellcheck="false">
+      <div class="err" id="joinErr"></div>
+      <button class="primary big" type="submit">入る</button>
+    </form>
+  </section>
+  <section class="steps">
+    <div class="step"><span class="num">1</span><div><b>描く番</b><p>お題を絵で描く。文字はかかないでね。</p></div></div>
+    <div class="step"><span class="num">2</span><div><b>当てる番</b><p>絵を見て、答えをチャットに入力。</p></div></div>
+    <div class="step"><span class="num">3</span><div><b>得点</b><p>早く当てるほど高得点。描いた人にも点が入る。</p></div></div>
+    <div class="step"><span class="num">4</span><div><b>全員が描いたら</b><p>合計点で順位が決まるよ。</p></div></div>
+  </section>
+  <section class="create card" id="createBox" hidden>
+    <div><h2>部屋をつくる <span class="tag">先生</span></h2><p class="hint">お題はスタートのときにAIが作ります。先生は見守り（お題が見えます）。</p></div>
+    <form class="create-row" id="createForm" autocomplete="off">
+      <label>あいことば<input class="word-input sm" id="createWord" maxlength="12" placeholder="ひらがな・漢字で2〜12文字" spellcheck="false"></label>
+      <label class="narrow">1ラウンドの時間<select id="seconds"><option value="60">60秒</option><option value="90" selected>90秒</option><option value="120">120秒</option></select></label>
+      <button class="ghost" type="button" id="diceBtn">おまかせ</button>
+      <button class="primary" type="submit">部屋をつくる</button>
+      <div class="err" id="createErr"></div>
+    </form>
+  </section>
+</main>
+
+<!-- 待合室 -->
+<main class="waiting" id="waiting" hidden>
+  <div class="wait-card card">
+    <p class="eyebrow">あいことば</p>
+    <div class="big-word" id="waitWord"></div>
+    <p class="wait-sub" id="waitSub"></p>
+    <div class="players" id="waitPlayers"></div>
+    <div class="host-only" id="waitHost" hidden>
+      <button class="primary huge" type="button" id="startBtn">スタート</button>
+      <p class="hint">スタートを押すと、AIがお題を作ります（数秒かかります）</p>
+    </div>
+    <p class="waiting-msg" id="waitMsg"><span class="dot"></span>先生のスタートを待っています…</p>
+    <div class="err" id="waitErr"></div>
+  </div>
+</main>
+
+<!-- プレイ -->
+<main class="play" id="play" hidden>
+  <aside class="col left">
+    <div class="card score-card">
+      <h3>得点</h3>
+      <ol class="score" id="score"></ol>
+    </div>
+    <div class="card host-card" id="hostBox" hidden>
+      <h3>先生のそうさ</h3>
+      <button class="ghost" type="button" id="skipBtn">このラウンドをとばす</button>
+      <button class="danger" type="button" id="endBtn">ゲームを終わる</button>
+      <button class="primary" type="button" id="againBtn" hidden>同じメンバーでもう一度</button>
+    </div>
+  </aside>
+
+  <section class="col center">
+    <div class="card topbar">
+      <div class="round" id="roundInfo"></div>
+      <div class="topic" id="topicBox"></div>
+      <div class="timer" id="timer">0:00</div>
+    </div>
+    <div class="stage card" id="stage">
+      <canvas id="canvas"></canvas>
+      <div class="overlay" id="overlay" hidden></div>
+    </div>
+    <div class="tools card" id="tools" hidden>
+      <div class="colors" id="colors"></div>
+      <div class="sep"></div>
+      <div class="widths" id="widths"></div>
+      <div class="sep"></div>
+      <button type="button" class="tool" id="eraser" title="消しゴム">消しゴム</button>
+      <button type="button" class="tool" id="undoBtn" title="1つ戻す">1つ戻す</button>
+      <button type="button" class="tool warn" id="clearBtn" title="全部消す">全部消す</button>
+    </div>
+  </section>
+
+  <aside class="col right card chat-card">
+    <div class="chat-head"><h3>チャット</h3><span class="hint" id="chatHint"></span></div>
+    <div class="chat" id="chat"></div>
+    <form class="composer" id="composer" autocomplete="off">
+      <input id="input" maxlength="30" placeholder="答えを入力（Enterで送る）">
+      <button class="primary" type="submit" id="sendBtn">送る</button>
+    </form>
+    <div class="err pad" id="playErr"></div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" hidden></div>
+<div class="boot" id="boot"><p id="bootMsg">読みこみ中…</p></div>
+<div class="confetti" id="confetti" aria-hidden="true"></div>
+
+<script>
+window.BlockAuthOptions = { noBack: true, lead: 'おえかきあてっこで遊ぶには、教室のIDとパスワードでログインしてね。' };
+</script>
+<script src="/app/login.js"></script>
+<script src="oekaki.js"></script>
+</body>
+</html>

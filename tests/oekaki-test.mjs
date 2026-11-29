@@ -1,0 +1,124 @@
+// おえかきあてっこ（/api/oekaki）のテスト：node --no-warnings tests/oekaki-test.mjs
+import { onRequestPost as auth } from '../functions/api/auth.js';
+import { onRequestPost as ok_, check, mask, points, ans } from '../functions/api/oekaki.js';
+import { makeD1 } from './d1-shim.mjs';
+const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.exitCode = 1; };
+const store = new Map();
+const USERS = { async get(k) { return store.has(k) ? store.get(k) : null; }, async put(k, v) { store.set(k, v); }, async delete(k) { store.delete(k); }, async list({ prefix }) { return { keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }; } };
+const MON = makeD1();
+const env = { USERS, MON, TEACHER_ID: 'teacher', TEACHER_PASSWORD: 'secret-pass', ANTHROPIC_API_KEY: 'sk-test' };
+let aiTopics = [{ word: 'きりん', reading: 'きりん', aliases: ['麒麟'] }, { word: 'しょうぼうしゃ', reading: 'しょうぼうしゃ', aliases: ['消防車'] }, { word: 'へんなおだい', reading: 'Hen', aliases: [] }];
+let aiFail = false;
+globalThis.fetch = async () => (aiFail ? new Response('{}', { status: 500 }) : new Response(JSON.stringify({ content: [{ type: 'tool_use', name: 'topics', input: { topics: aiTopics } }] }), { status: 200 }));
+const post = (fn, path, body, token) => fn({ request: new Request('https://x.pages.dev' + path, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}), body: JSON.stringify(body) }), env }).then(async (r) => Object.assign(await r.json(), { status: r.status }));
+const A = (body, t) => post(auth, '/api/auth', body, t);
+const O = (body, t) => post(ok_, '/api/oekaki', body, t);
+const W = 'おえかきのもり';
+const sql = (q, ...a) => MON._db.prepare(q).run(...a);
+
+// 答え合わせ
+const kirin = { word: 'きりん', reading: 'きりん', aliases: ['麒麟', 'ジラフ'] };
+ok(check(kirin, 'キリン') === 'correct' && check(kirin, '麒麟') === 'correct' && check(kirin, 'きりんさん') === 'correct' && check(kirin, ' きりん！') === 'correct', 'カタカナ・漢字・別名・「さん」つきでも正解');
+ok(check(kirin, 'きりむ') === 'close' && check(kirin, 'きり') === 'close' && check(kirin, 'ぞう') === 'wrong', '1文字ちがいは「おしい」、ちがうものは不正解');
+ok(mask('きりん', 0.2).join('') === '＿＿＿' && mask('きりん', 0.6).join('') === 'き＿＿' && mask('きりん', 0.8).join('') === 'き＿ん', 'ヒントは時間がたつと1文字ずつ出る');
+ok(points(90000, 90000) === 100 && points(45000, 90000) === 50 && points(0, 90000) === 10, '早く当てるほど高得点（最低10点）');
+ok(ans('ショウボウシャ') === 'しょうぼうしゃ', 'ひらがなにそろえて比べる');
+
+let r = await O({ action: 'state', word: W });
+ok(r.status === 401, 'ログインしていないと使えない');
+const T = (await A({ action: 'login', id: 'teacher', password: 'secret-pass' })).token;
+await A({ action: 'create', students: [1, 2, 3].map((i) => ({ id: 'kid' + i, name: ['はると', 'ゆい', 'そうた'][i - 1], password: 'p' + i })) }, T);
+const S = [];
+for (let i = 1; i <= 3; i++) S.push((await A({ action: 'login', id: 'kid' + i, password: 'p' + i })).token);
+
+r = await O({ action: 'create', word: W }, S[0]);
+ok(r.status === 403, '生徒は部屋をつくれない');
+r = await O({ action: 'create', word: W, seconds: 90 }, T);
+ok(r.ok && r.room.isHost && r.room.phase === 'waiting' && r.room.seconds === 90, '先生が部屋をつくれる（90秒）');
+await O({ action: 'join', word: W }, S[0]);
+r = await O({ action: 'start', word: W }, T);
+ok(!r.ok && /2人/.test(r.error), '2人そろうまではスタートできない');
+await O({ action: 'join', word: 'オエカキノモリ' }, S[1]);
+await O({ action: 'join', word: W }, S[2]);
+r = await O({ action: 'start', word: W }, S[0]);
+ok(r.status === 403, '生徒はスタートできない');
+r = await O({ action: 'start', word: W }, T);
+ok(r.ok && r.room.phase === 'playing' && r.room.round === 1 && r.room.rounds === 3 && r.room.topic, 'スタートすると、生徒の人数ぶんのラウンドになる（先生にはお題が見える）');
+ok(r.ranking.length === 3 && !r.ranking.some((x) => x.name === '先生'), '先生は順位に入らない（見守り）');
+const room = MON._db.prepare('SELECT * FROM ok_rooms WHERE key = ?').get(W);
+const topics = JSON.parse(room.topics_json);
+ok(topics.length === 9 && topics[0].word === 'きりん' && !topics.some((t) => t.reading === 'Hen'), 'AIのお題を使い、おかしなお題は予備のお題に入れかえる');
+
+const order = JSON.parse(room.order_json);
+const tok = (uid) => S[Number(uid.slice(3)) - 1];
+const drawer = tok(order[0]);
+const others = S.filter((t) => t !== drawer);
+r = await O({ action: 'state', word: W }, drawer);
+ok(r.room.isDrawer && r.room.topic === 'きりん', '描く人にはお題が見える');
+r = await O({ action: 'state', word: W }, others[0]);
+ok(!r.room.topic && r.room.mask.length === 3 && !JSON.stringify(r).includes('きりん'), '当てる人にはお題は見えない（文字数だけ）');
+r = await O({ action: 'guess', word: W, text: 'きりん' }, others[0]);
+ok(!r.ok, '準備の3秒は答えられない');
+sql('UPDATE ok_rooms SET round_start = ?, round_end = ? WHERE key = ?', Date.now() - 10000, Date.now() + 80000, W);
+
+r = await O({ action: 'draw', word: W, ops: [{ t: 'l', k: 1, c: '#ff0000', w: 8, p: [[10, 10], [20, 30], [5000, -4]] }, { t: 'bad' }] }, others[0]);
+ok(!r.ok, '描く人でなければ描けない');
+r = await O({ action: 'draw', word: W, ops: [{ t: 'l', k: 1, c: '#ff0000', w: 8, p: [[10, 10], [20, 30], [5000, -4]] }, { t: 'bad' }, { t: 'l', k: 2, c: 'red', w: 3, p: [[1, 1]] }] }, drawer);
+ok(r.ok, '描く人は線を送れる');
+r = await O({ action: 'state', word: W, opsRound: 1, opsSince: 0 }, others[1]);
+ok(r.ops.length === 2 && r.ops[0].op.p[2][0] === 1000 && r.ops[0].op.p[2][1] === 0 && r.ops[1].op.c === '#0d1b2a', 'ほかの人に線が届く（はみ出し・変な色は直す）');
+const lastOp = r.ops[1].id;
+await O({ action: 'draw', word: W, ops: [{ t: 'undo', k: 2 }] }, drawer);
+r = await O({ action: 'state', word: W, opsRound: 1, opsSince: lastOp }, others[1]);
+ok(r.ops.length === 1 && r.ops[0].op.t === 'undo', '新しい線だけを受けとれる');
+
+r = await O({ action: 'guess', word: W, text: 'きりむ' }, others[0]);
+ok(r.ok && r.result === 'close', 'おしい答え');
+r = await O({ action: 'guess', word: W, text: 'ぞう' }, others[0]);
+ok(r.result === 'wrong' && r.chat.some((c) => c.kind === 'guess' && c.text === 'ぞう') && r.chat.some((c) => c.kind === 'close' && c.text === ''), 'まちがいはみんなに見える。「おしい」は中身を出さない');
+r = await O({ action: 'guess', word: W, text: 'キリン' }, drawer);
+ok(!r.ok, '描く人は答えられない');
+r = await O({ action: 'guess', word: W, text: 'キリン' }, T);
+ok(!r.ok, '先生は答えられない');
+r = await O({ action: 'guess', word: W, text: 'キリン' }, others[0]);
+const p1 = r.room.myCorrect;
+ok(r.result === 'correct' && p1 >= 80 && r.room.topic === 'きりん' && r.chat.some((c) => c.kind === 'correct' && c.text === ''), '正解すると点が入り、お題が見えるようになる（チャットに答えは出ない）');
+ok(r.ranking.find((x) => x.me).score === p1 && r.ranking.find((x) => x.drawer).score === 30, '描いた人にも点が入る');
+r = await O({ action: 'guess', word: W, text: 'きりん' }, others[0]);
+ok(!r.ok, '2回は正解できない');
+r = await O({ action: 'state', word: W }, others[1]);
+ok(!r.room.topic && r.room.state === 'drawing', 'まだ当てていない人には見えない');
+r = await O({ action: 'guess', word: W, text: '麒麟' }, others[1]);
+ok(r.room.state === 'reveal' && r.room.topic === 'きりん', '全員正解で、すぐ答え発表になる');
+ok(r.ranking.find((x) => x.drawer).score === 60, '描いた人は、当ててもらえた人数ぶん点が入る');
+sql('UPDATE ok_rooms SET reveal_until = ? WHERE key = ?', Date.now() - 1, W);
+r = await O({ action: 'state', word: W, opsRound: 1, opsSince: 999 }, others[1]);
+ok(r.room.round === 2 && r.room.state === 'drawing' && r.ops.length === 0 && r.room.drawer !== '', '答え発表のあと、次の人の番になる（線はまっさら）');
+
+// 時間切れ
+sql('UPDATE ok_rooms SET round_start = ?, round_end = ? WHERE key = ?', Date.now() - 100000, Date.now() - 1, W);
+r = await O({ action: 'state', word: W }, others[0]);
+ok(r.room.state === 'reveal' && r.chat.some((c) => c.kind === 'sys' && c.text.includes('答えは')), '時間切れで答え発表');
+// 先生のスキップ
+sql('UPDATE ok_rooms SET reveal_until = ? WHERE key = ?', Date.now() - 1, W);
+await O({ action: 'state', word: W }, T);
+r = await O({ action: 'skip', word: W }, S[0]);
+ok(r.status === 403, '生徒はスキップできない');
+r = await O({ action: 'skip', word: W }, T);
+ok(r.room.state === 'reveal' && r.room.round === 3, '先生はラウンドをとばせる');
+sql('UPDATE ok_rooms SET reveal_until = ? WHERE key = ?', Date.now() - 1, W);
+r = await O({ action: 'state', word: W }, T);
+ok(r.room.phase === 'ended' && r.ranking[0].rank === 1 && r.ranking.every((x) => x.drawn), '全員が描いたら終わり（結果発表）');
+r = await O({ action: 'again', word: W }, T);
+ok(r.ok && r.room.phase === 'waiting' && r.ranking.every((x) => x.score === 0) && r.room.players.length === 4, 'もう一度：同じメンバーで点数をリセット');
+
+// AIが使えないとき
+aiFail = true;
+await O({ action: 'start', word: W }, T);
+const t2 = JSON.parse(MON._db.prepare('SELECT topics_json FROM ok_rooms WHERE key = ?').get(W).topics_json);
+ok(t2.length === 9 && t2.every((t) => t.reading), 'AIが使えなくても、予備のお題で遊べる');
+// とちゅう参加
+await A({ action: 'create', students: [{ id: 'kid4', name: 'めい', password: 'p4' }] }, T);
+const S4 = (await A({ action: 'login', id: 'kid4', password: 'p4' })).token;
+r = await O({ action: 'join', word: W }, S4);
+ok(r.room.rounds === 4, 'とちゅうから入った人も、描く順番の最後に入る');
