@@ -7,7 +7,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   const dom = new JSDOM('<!doctype html><body><div id="app"></div></body>', { url: 'https://scratch.mit.edu/projects/1/editor', runScripts: 'outside-only' });
   const w = dom.window;
-  w.eval(fs.readFileSync(R + 'extension/lock.js', 'utf8'));
+  const loader = fs.readFileSync(R + 'extension/lock.js', 'utf8');
+  { const d0 = new JSDOM('<!doctype html><head></head>', { url: 'https://scratch.mit.edu/', runScripts: 'outside-only' }); d0.window.eval(loader);
+    ok(/^https:\/\/block-ai-assistant\.pages\.dev\/bridge\/lock\.js/.test((d0.window.document.querySelector('script') || {}).src || ''), '拡張機能の lock.js は、サーバーの本体を読みこむだけ'); }
+  w.eval(fs.readFileSync(R + 'public/bridge/lock.js', 'utf8'));
   const wrap = w.document.getElementById('blockai-lock');
   const f = wrap && wrap.querySelector('iframe');
   ok(!!wrap && f.src === 'https://block-ai-assistant.pages.dev/lock/', 'Scratchの上にログイン画面を重ねる');
