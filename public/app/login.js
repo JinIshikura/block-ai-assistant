@@ -3,7 +3,8 @@
  *  - 合言葉（トークン）はこのPCのこのブラウザに保存し、12時間で切れる
  *  - ポータル（/portal/）でログインしていれば、クッキーで受けとって自動でログインする
  *  - window.BlockAuth = { ready, enabled, token(), user(), logout(), require() }
- *  - window.BlockAuthOptions = { backLabel, onBack }：「もどる」ボタンの名前と動き（ポータル用）
+ *  - window.BlockAuthOptions = { backLabel, onBack, noBack, lead }：「もどる」ボタンの名前と動き（ポータル用）、ボタンなし、説明文
+ *  - IDとパスワードがブラウザに保存されないよう、パスワード欄は type="password" を使わず、文字を●で隠すだけにしている
  */
 (function () {
   'use strict';
@@ -33,6 +34,8 @@
   .lg .err:empty { display: none; }
   .lg label.show { flex-direction: row; align-items: center; gap: 8px; font-size: 13px; color: #555B63; cursor: pointer; }
   .lg label.show input { min-height: 0; width: 18px; height: 18px; padding: 0; }
+  .lg input.pw { -webkit-text-security: disc; text-security: disc; font-family: Verdana, sans-serif; letter-spacing: 1px; }
+  .lg input.pw.reveal { -webkit-text-security: none; text-security: none; font-family: inherit; letter-spacing: 0; }
   `;
   const st = document.createElement('style');
   st.textContent = CSS;
@@ -44,20 +47,20 @@
     <form class="box f-login" autocomplete="off">
       <h1>ログイン</h1>
       <p>先生からもらったIDとパスワードを入れてね。</p>
-      <label>ID<input name="uid" autocapitalize="off" spellcheck="false" inputmode="email"></label>
-      <label>パスワード<input name="password" type="password"></label>
+      <label>ID<input name="uid" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="email" data-lpignore="true" data-1p-ignore></label>
+      <label>パスワード<input name="password" type="text" class="pw" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore></label>
       <label class="show"><input type="checkbox" class="showpw"> パスワードを表示する</label>
       <div class="err"></div>
       <button class="go" type="submit">ログイン</button>
       <p style="font-size:12px;margin:0">教室の時間は、学習のようすを知るために、Chromeの画面と、Scratchからはなれた時間を記録します。</p>
       <button class="sub back" type="button"></button>
     </form>
-    <form class="box f-change" hidden>
+    <form class="box f-change" hidden autocomplete="off">
       <h1>自分のパスワードを決めよう</h1>
       <p>はじめてのログインです。先生からもらったパスワードを、自分だけのパスワードに変えてね（6文字以上、スペースなし）。名前や誕生日など、わかりやすいものはさけよう。</p>
-      <label class="oldw">いまのパスワード（先生からもらったもの）<input name="old" type="password"></label>
-      <label>新しいパスワード<input name="password" type="password"></label>
-      <label>もう一度（確認）<input name="again" type="password"></label>
+      <label class="oldw">いまのパスワード（先生からもらったもの）<input name="old" type="text" class="pw" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore></label>
+      <label>新しいパスワード<input name="password" type="text" class="pw" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore></label>
+      <label>もう一度（確認）<input name="again" type="text" class="pw" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore></label>
       <div class="err"></div>
       <button class="go" type="submit">これにする</button>
     </form>`;
@@ -65,6 +68,10 @@
   const fLogin = el.querySelector('.f-login');
   const fChange = el.querySelector('.f-change');
   fLogin.querySelector('.back').textContent = OPT.backLabel || 'Scratchにもどる';
+  if (OPT.noBack) fLogin.querySelector('.back').hidden = true;
+  if (OPT.lead) fLogin.querySelector('p').textContent = OPT.lead;
+  // 全角で打ってしまった英数字は半角にする（パスワード欄は●で見えないため）
+  const hw = (v) => String(v || '').replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ').trim();
   // Scratch のショートカットにキーを伝えない
   ['keydown', 'keyup', 'keypress'].forEach((t) => el.addEventListener(t, (e) => e.stopPropagation()));
 
@@ -99,7 +106,7 @@
   }
   function done() { el.hidden = true; lastPw = ''; notify(); }
 
-  fLogin.querySelector('.showpw').addEventListener('change', (e) => { fLogin.elements.password.type = e.target.checked ? 'text' : 'password'; });
+  fLogin.querySelector('.showpw').addEventListener('change', (e) => { fLogin.elements.password.classList.toggle('reveal', e.target.checked); });
   fLogin.querySelector('.back').addEventListener('click', () => {
     if (typeof OPT.onBack === 'function') { el.hidden = true; OPT.onBack(); } else HOST.post({ kind: 'close' });
   });
@@ -108,19 +115,20 @@
     const btn = fLogin.querySelector('.go');
     btn.disabled = true;
     let d;
-    try { d = await api({ action: 'login', id: fLogin.elements.uid.value, password: fLogin.elements.password.value }); } catch (err) { d = { ok: false, error: 'サーバーにつながりませんでした。インターネットを確かめてね。' }; }
+    try { d = await api({ action: 'login', id: hw(fLogin.elements.uid.value), password: hw(fLogin.elements.password.value) }); } catch (err) { d = { ok: false, error: 'サーバーにつながりませんでした。インターネットを確かめてね。' }; }
     btn.disabled = false;
     if (!d.ok) { fLogin.querySelector('.err').textContent = d.error || 'ログインできませんでした'; return; }
     token = d.token; user = d.user; save();
-    lastPw = fLogin.elements.password.value;
+    lastPw = hw(fLogin.elements.password.value);
     fLogin.elements.password.value = '';
+    fLogin.elements.uid.value = '';
     if (d.mustChange) showChange(); else done();
   });
   fChange.addEventListener('submit', async (e) => {
     e.preventDefault();
     const er = fChange.querySelector('.err');
-    if (fChange.elements.password.value !== fChange.elements.again.value) { er.textContent = '確認のパスワードが、ちがっているよ'; return; }
-    const d = await api({ action: 'password', old: lastPw || fChange.elements.old.value, password: fChange.elements.password.value });
+    if (hw(fChange.elements.password.value) !== hw(fChange.elements.again.value)) { er.textContent = '確認のパスワードが、ちがっているよ'; return; }
+    const d = await api({ action: 'password', old: lastPw || hw(fChange.elements.old.value), password: hw(fChange.elements.password.value) });
     if (!d.ok) { er.textContent = d.error || '変えられませんでした'; if (d.status === 401 && !lastPw) fChange.elements.old.value = ''; return; }
     fChange.reset();
     done();

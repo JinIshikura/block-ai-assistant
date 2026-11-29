@@ -55,6 +55,7 @@
     .slip b { font-size: 16px; }
     .slip .mono { font-size: 20px; }
   }
+  input.pw { -webkit-text-security: disc; text-security: disc; }
 </style>
 </head>
 <body>
@@ -62,9 +63,9 @@
 <main>
   <section class="card login">
     <h2>先生のログイン</h2>
-    <form class="loginf" style="display:flex;flex-direction:column;gap:12px">
-      <label>先生のID<input name="uid" autocomplete="username" required></label>
-      <label>パスワード<input name="password" type="password" autocomplete="current-password" required></label>
+    <form class="loginf" autocomplete="off" style="display:flex;flex-direction:column;gap:12px">
+      <label>先生のID<input name="uid" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore required></label>
+      <label>パスワード<input name="password" type="text" class="pw" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore required></label>
       <button class="pri" type="submit">ログイン</button>
       <div class="msg ng hidden lmsg"></div>
       <div class="note">先生のIDとパスワードは、Cloudflareの設定（TEACHER_ID・TEACHER_PASSWORD）で決めたものです。</div>
@@ -173,11 +174,12 @@
     e.preventDefault();
     const f = e.target;
     msg($('.lmsg'), 'ng', '');
-    const d = await api({ action: 'login', id: f.elements.uid.value, password: f.elements.password.value });
+    const hw = (v) => String(v || '').replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim();
+    const d = await api({ action: 'login', id: hw(f.elements.uid.value), password: hw(f.elements.password.value) });
     if (!d.ok) return msg($('.lmsg'), 'ng', d.error || 'ログインできませんでした');
     if (d.user.role !== 'teacher') { await fetch('/api/auth', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + d.token }, body: '{"action":"logout"}' }); return msg($('.lmsg'), 'ng', 'このページは先生用です。'); }
     token = d.token; sessionStorage.setItem(KEY, token);
-    f.elements.password.value = '';
+    f.elements.password.value = ''; f.elements.uid.value = '';
     showAdmin(d.user);
   });
   $('.logout').addEventListener('click', async () => { await api({ action: 'logout' }); showLogin(''); });

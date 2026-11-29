@@ -26,3 +26,7 @@
 /bridge/*
   Cache-Control: no-cache
   Access-Control-Allow-Origin: https://scratch.mit.edu
+
+/lock/*
+  Cache-Control: no-cache
+  Content-Security-Policy: frame-ancestors https://scratch.mit.edu

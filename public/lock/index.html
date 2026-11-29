@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ログイン</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #E9EDF2; font: 15px/1.6 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: #555B63; }
+  .wait { height: 100%; display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<div class="wait">確認しています…</div>
+<script>
+// Scratch のページの上に重ねて表示する「ログインしないとScratchが使えない」画面
+// 拡張機能の lock.js が、この画面を iframe で重ねる。ログインできたら親に知らせて消してもらう
+(function () {
+  var PARENT = 'https://scratch.mit.edu';
+  var inFrame = window.parent !== window;
+  function tell(kind) { if (inFrame) window.parent.postMessage({ kind: kind }, PARENT); }
+  tell('bai-lock-ready');
+  window.BlockAuthOptions = { noBack: true, lead: 'Scratchを使う前に、先生からもらったIDとパスワードでログインしてね。' };
+  window.__baiCheck = function () {
+    var A = window.BlockAuth;
+    var lg = document.querySelector('.lg');
+    if (!A.enabled || (A.user() && (!lg || lg.hidden))) {
+      tell('bai-unlock');
+      if (!inFrame) document.querySelector('.wait').textContent = 'ログインしています。Scratchを使えます。';
+    }
+  };
+  window.addEventListener('blockai-auth', function () { setTimeout(window.__baiCheck, 0); });
+})();
+</script>
+<script src="/app/login.js"></script>
+<script>window.BlockAuth.ready.then(window.__baiCheck);</script>
+</body>
+</html>
