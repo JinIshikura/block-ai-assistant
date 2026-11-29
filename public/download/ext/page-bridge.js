@@ -1529,13 +1529,41 @@
         }, location.origin);
       }
     });
+    // 「AIに聞く」は「複製」のすぐ下に置く（いちばん上はScratchどおり「複製」）
+    const DUP = /複製|ふくせい|Duplicate/i;
+    const DEL = /削除|さくじょ|Delete/i;
+    function placeAsk(opts, b) {
+      if (!Array.isArray(opts) || opts.some((o) => o && o.__blockAiAsk)) return;
+      const item = Object.assign(askItem(b), { __blockAiAsk: true });
+      const k = opts.findIndex((o) => o && DUP.test(String(o.text || '')));
+      opts.splice(k >= 0 ? k + 1 : Math.min(1, opts.length), 0, item);
+    }
+    // 「削除」を選んだら、本当に消してよいか確かめる
+    function confirmDeletes(opts) {
+      if (!Array.isArray(opts)) return;
+      opts.forEach((o) => {
+        if (!o || o.__blockAiConfirm || typeof o.callback !== 'function' || !DEL.test(String(o.text || ''))) return;
+        const cb = o.callback;
+        o.__blockAiConfirm = true;
+        o.callback = function (...a) {
+          if (!window.confirm('「' + String(o.text || '削除') + '」をしてもいいですか？\n（まちがえて消したときは、Ctrl+Z でもとにもどせます）')) return undefined;
+          return cb.apply(this, a);
+        };
+      });
+    }
     const proto = SB.BlockSvg && SB.BlockSvg.prototype;
-    // 新しいScratch（いまの scratch.mit.edu）：メニューの中身を作る関数に、いちばん上へ足す
+    // どのメニューでも、出す直前に「削除」の確認をつける（ブロックのメニュー・何もないところのメニュー）
+    if (SB.ContextMenu && typeof SB.ContextMenu.show === 'function' && !SB.ContextMenu.__blockAiConfirm) {
+      const show0 = SB.ContextMenu.show;
+      SB.ContextMenu.__blockAiConfirm = true;
+      SB.ContextMenu.show = function (e, options) { try { confirmDeletes(options); } catch (err) { /* noop */ } return show0.apply(this, arguments); };
+    }
+    // 新しいScratch（いまの scratch.mit.edu）：メニューの中身を作る関数で、「複製」の下に足す
     if (proto && typeof proto.generateContextMenu === 'function') {
       const origGen = proto.generateContextMenu;
       proto.generateContextMenu = function (...args) {
         const opts = origGen.apply(this, args);
-        try { if (Array.isArray(opts)) opts.unshift(askItem(this)); } catch (e) { /* noop */ }
+        try { placeAsk(opts, this); } catch (e) { /* noop */ }
         return opts;
       };
       return true;
@@ -1559,7 +1587,7 @@
           block = g && g.targetBlock_;
         } catch (err) { /* noop */ }
       }
-      if (block && Array.isArray(options)) options.unshift(askItem(block));
+      if (block && Array.isArray(options)) placeAsk(options, block);
       return origShow.apply(this, arguments);
     };
     return true;
@@ -2154,6 +2182,38 @@
     clearHighlight,
     getBlockRects
   };
+
+  // 保護者への報告文のための記録：作品づくりのようす（作品の名前・ブロック数・スプライト数）を10分おきにサーバーへ
+  //  ログインはクッキーで確かめる（ログインしていなければサーバーが受けとらない）。学習用のタブでは送らない
+  (function projectLog() {
+    const API = 'https://block-ai-assistant.pages.dev/api/activity';
+    const isEditor = () => /^\/projects\/(\d+\/)?editor/.test(location.pathname) && !/blockai=learn/.test(location.hash);
+    function snap() {
+      if (!isEditor() || document.hidden) return;
+      let vm;
+      try { vm = vmOrThrow(); } catch (e) { return; }
+      // ほかの人の作品（「中を見る」で開いたもの）は記録しない：自分の作品には「リミックス」ボタンが出ない
+      try { if (document.querySelector('[class*="remix-button"]')) return; } catch (e) { /* noop */ }
+      let blocks = 0, sprites = 0, sounds = 0, costumes = 0;
+      const names = [], vars = [], cats = {};
+      try {
+        vm.runtime.targets.filter((t) => t.isOriginal).forEach((t) => {
+          if (!t.isStage) { sprites++; if (names.length < 10) names.push(String(t.sprite && t.sprite.name || '').slice(0, 20)); }
+          sounds += (t.sprite && t.sprite.sounds || []).length;
+          if (!t.isStage) costumes += (t.sprite && t.sprite.costumes || []).length;
+          Object.values(t.variables || {}).forEach((v) => { if (vars.length < 10 && v && v.name && v.type !== 'broadcast_msg') vars.push(String(v.name).slice(0, 20)); });
+          const bs = t.blocks && t.blocks._blocks ? Object.values(t.blocks._blocks) : [];
+          bs.filter((b) => !b.shadow).forEach((b) => { blocks++; const c = String(b.opcode || '').split('_')[0]; cats[c] = (cats[c] || 0) + 1; });
+        });
+      } catch (e) { return; }
+      let title = '';
+      try { const inp = document.querySelector('input[class*="project-title-input"], [class*="project-title"] input'); title = (inp && inp.value) || ''; } catch (e) { title = ''; }
+      const pid = (/\/projects\/(\d+)/.exec(location.pathname) || [])[1] || '';
+      try { fetch(API, { method: 'POST', credentials: 'include', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ action: 'log', kind: 'project', pid, title, blocks, sprites, sounds, costumes, names, vars, cats }) }).catch(() => {}); } catch (e) { /* noop */ }
+    }
+    setTimeout(snap, 3 * 60e3);
+    setInterval(snap, 10 * 60e3);
+  })();
 
   window.addEventListener('message', async (ev) => {
     if (ev.source !== window) return;

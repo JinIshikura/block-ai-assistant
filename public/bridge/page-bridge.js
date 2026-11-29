@@ -1529,13 +1529,41 @@
         }, location.origin);
       }
     });
+    // 「AIに聞く」は「複製」のすぐ下に置く（いちばん上はScratchどおり「複製」）
+    const DUP = /複製|ふくせい|Duplicate/i;
+    const DEL = /削除|さくじょ|Delete/i;
+    function placeAsk(opts, b) {
+      if (!Array.isArray(opts) || opts.some((o) => o && o.__blockAiAsk)) return;
+      const item = Object.assign(askItem(b), { __blockAiAsk: true });
+      const k = opts.findIndex((o) => o && DUP.test(String(o.text || '')));
+      opts.splice(k >= 0 ? k + 1 : Math.min(1, opts.length), 0, item);
+    }
+    // 「削除」を選んだら、本当に消してよいか確かめる
+    function confirmDeletes(opts) {
+      if (!Array.isArray(opts)) return;
+      opts.forEach((o) => {
+        if (!o || o.__blockAiConfirm || typeof o.callback !== 'function' || !DEL.test(String(o.text || ''))) return;
+        const cb = o.callback;
+        o.__blockAiConfirm = true;
+        o.callback = function (...a) {
+          if (!window.confirm('「' + String(o.text || '削除') + '」をしてもいいですか？\n（まちがえて消したときは、Ctrl+Z でもとにもどせます）')) return undefined;
+          return cb.apply(this, a);
+        };
+      });
+    }
     const proto = SB.BlockSvg && SB.BlockSvg.prototype;
-    // 新しいScratch（いまの scratch.mit.edu）：メニューの中身を作る関数に、いちばん上へ足す
+    // どのメニューでも、出す直前に「削除」の確認をつける（ブロックのメニュー・何もないところのメニュー）
+    if (SB.ContextMenu && typeof SB.ContextMenu.show === 'function' && !SB.ContextMenu.__blockAiConfirm) {
+      const show0 = SB.ContextMenu.show;
+      SB.ContextMenu.__blockAiConfirm = true;
+      SB.ContextMenu.show = function (e, options) { try { confirmDeletes(options); } catch (err) { /* noop */ } return show0.apply(this, arguments); };
+    }
+    // 新しいScratch（いまの scratch.mit.edu）：メニューの中身を作る関数で、「複製」の下に足す
     if (proto && typeof proto.generateContextMenu === 'function') {
       const origGen = proto.generateContextMenu;
       proto.generateContextMenu = function (...args) {
         const opts = origGen.apply(this, args);
-        try { if (Array.isArray(opts)) opts.unshift(askItem(this)); } catch (e) { /* noop */ }
+        try { placeAsk(opts, this); } catch (e) { /* noop */ }
         return opts;
       };
       return true;
@@ -1559,7 +1587,7 @@
           block = g && g.targetBlock_;
         } catch (err) { /* noop */ }
       }
-      if (block && Array.isArray(options)) options.unshift(askItem(block));
+      if (block && Array.isArray(options)) placeAsk(options, block);
       return origShow.apply(this, arguments);
     };
     return true;
