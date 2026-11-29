@@ -94,6 +94,25 @@ chrome.tabs.onUpdated.addListener((id, info, tab) => { if (tab.active && (info.u
 chrome.windows.onFocusChanged.addListener(() => { check(); });
 
 chrome.alarms.create('tick', { periodInMinutes: 1 });
+// 先生が開かせたいページ：30秒おきにサーバーへ聞きにいき、新しい指示があれば新しいタブで開く（いまのタブは閉じない）
+chrome.alarms.create('cmd', { periodInMinutes: 0.5 });
+async function checkCmd() {
+  try {
+    if (!(await token())) return;
+    const d = await post({ action: 'cmd' });
+    const c = d && d.cmd;
+    if (!c || !/^https?:\/\//.test(c.url)) return;
+    const { lastCmd } = await chrome.storage.local.get('lastCmd');
+    if (lastCmd === c.id) return;
+    await chrome.storage.local.set({ lastCmd: c.id });
+    const tabs = await chrome.tabs.query({});
+    const same = tabs.find((t) => (t.url || '') === c.url);
+    const tab = same ? await chrome.tabs.update(same.id, { active: true }) : await chrome.tabs.create({ url: c.url, active: true });
+    if (tab && tab.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true });
+    await post({ action: 'cmdAck', id: c.id });
+  } catch (e) { /* noop */ }
+}
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'cmd') checkCmd(); });
 // 拡張機能のフォルダのファイルが新しくなっていたら（サーバーの「更新」ページで書きかえたとき）、自分で読みこみ直す
 async function selfUpdate() {
   try {

@@ -12,7 +12,7 @@ const local = {}; const session = {};
 const store = (o) => ({ get: async (k) => (k in o ? { [k]: o[k] } : {}), set: async (v) => Object.assign(o, v), remove: async (k) => { delete o[k]; } });
 let badge = '';
 let startTabs = null; const tabOps = [];
-let diskVer = '0.17.0'; let reloaded = 0;
+let diskVer = '0.17.0'; let reloaded = 0; let cmdNow = null;
 let now = 1000000;
 const ctx = {
   Date: Object.assign(function () { return new Date(now); }, { now: () => now }),
@@ -20,13 +20,13 @@ const ctx = {
   fetch: async (url, opt) => {
     if (String(url).startsWith('chrome-extension://x/manifest.json')) return { json: async () => ({ version: diskVer }) };
     if (String(url).includes('action=config')) return { json: async () => ({ active, awaySec: 30 }) };
-    if (opt && opt.method === 'POST') { posts.push(JSON.parse(opt.body)); return { json: async () => ({ ok: true }) }; }
+    if (opt && opt.method === 'POST') { const b = JSON.parse(opt.body); posts.push(b); if (b.action === 'cmd') return { json: async () => ({ ok: true, cmd: cmdNow }) }; return { json: async () => ({ ok: true }) }; }
     return { blob: async () => { throw new Error('no'); } };
   },
   chrome: {
     storage: { local: store(local), session: store(session) },
     tabs: { query: async () => (startTabs || [tab]), update: async (id, o) => { tabOps.push(['update', id, o.url]); }, create: async (o) => { tabOps.push(['create', o.url]); }, captureVisibleTab: async () => 'data:image/jpeg;base64,AAAA', onActivated: on('act'), onUpdated: on('upd') },
-    windows: { getLastFocused: async () => ({ id: 1, focused }), onFocusChanged: on('focus') },
+    windows: { update: async () => {}, getLastFocused: async () => ({ id: 1, focused }), onFocusChanged: on('focus') },
     alarms: { create() {}, onAlarm: on('alarm') },
     runtime: { getURL: (p) => 'chrome-extension://x/' + p, getManifest: () => ({ version: '0.17.0' }), reload: () => { reloaded++; }, onStartup: on('start'), onInstalled: on('inst'), onMessage: on('msg') },
     action: { setBadgeText: async (o) => { badge = o.text; }, setBadgeBackgroundColor: async () => {}, setTitle: async () => {} }
@@ -62,6 +62,15 @@ const act = async () => { for (const f of L.act) await f({}); await new Promise(
   ok(reloaded === 0, 'ファイルが同じ版なら、読みこみ直さない');
   diskVer = '0.18.0'; await tick();
   ok(reloaded === 1, 'フォルダのファイルが新しい版になったら、拡張機能を読みこみ直す');
+  // 先生が開かせたいページ
+  startTabs = [{ id: 1, url: 'https://scratch.mit.edu/projects/1/editor' }]; tabOps.length = 0; local.mtoken = local.mtoken || 'tok';
+  cmdNow = { id: 'c1', url: 'https://block-ai-assistant.pages.dev/portal/' };
+  for (const f of L.alarm) await f({ name: 'cmd' }); await new Promise((r) => setTimeout(r, 50));
+  ok(tabOps.some((o) => o[0] === 'create' && o[1] === cmdNow.url) && posts.some((p) => p.action === 'cmdAck' && p.id === 'c1'), '先生の指示のページを新しいタブで開き、開いたことを知らせる');
+  tabOps.length = 0;
+  for (const f of L.alarm) await f({ name: 'cmd' }); await new Promise((r) => setTimeout(r, 50));
+  ok(tabOps.length === 0, '同じ指示では、もう一度は開かない');
+  cmdNow = null; startTabs = null;
   // 起動したらポータルを開く
   startTabs = [{ id: 7, url: 'chrome://newtab/' }];
   for (const f of L.start) f();

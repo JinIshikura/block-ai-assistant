@@ -57,6 +57,25 @@ r = await M({ action: 'list', id: 'kid1', date: '2026-01-01' }, S);
 ok(r.status === 403, '生徒は記録を見られない');
 r = await M({ action: 'img', key: '../secret' }, T);
 ok(r.status === 404, 'おかしな画像の名前は断る');
+
+// 先生が生徒のPCでページを開かせる
+r = await M({ action: 'sendOpen', url: 'javascript:alert(1)', targets: 'all' }, T);
+ok(!r.ok, 'http/https 以外のページは開かせない');
+r = await M({ action: 'sendOpen', url: 'https://example.com/', targets: 'all' }, S);
+ok(r.status === 403, '生徒は開かせる指示を出せない');
+r = await M({ action: 'sendOpen', url: 'https://block-ai-assistant.pages.dev/portal/', targets: ['kid1'] }, T);
+ok(r.ok, '先生は開かせる指示を出せる');
+r = await M({ action: 'cmd' }, S);
+ok(r.cmd && r.cmd.url === 'https://block-ai-assistant.pages.dev/portal/', 'えらばれた生徒のPCは、指示を受けとる');
+await M({ action: 'cmdAck', id: r.cmd.id }, S);
+r = await M({ action: 'cmdStatus' }, T);
+ok(r.acked.length === 1 && r.acked[0] === 'kid1' && r.active, '先生は、開いた生徒がわかる');
+await M({ action: 'sendOpen', url: 'https://scratch.mit.edu/', targets: ['other'] }, T);
+r = await M({ action: 'cmd' }, S);
+ok(r.cmd === null, 'えらばれていない生徒のPCには届かない');
+await M({ action: 'cancelOpen' }, T);
+r = await M({ action: 'cmdStatus' }, T);
+ok(r.cmd === null, '取り消せる');
 // 30日より古い記録は、日付一覧を開いたときに消える
 sql.prepare("INSERT INTO shots (sid, date, t, url, title, img) VALUES ('kid1', '2020-01-01', '100000', '', '', x'00')").run();
 r = await M({ action: 'days', id: 'kid1' }, T);

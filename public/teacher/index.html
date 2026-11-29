@@ -130,6 +130,16 @@
     </div>
     <div class="mview" style="margin-top:12px"></div>
   </section>
+  <section class="card admin hidden pushsec">
+    <h2>生徒のPCでページを開く</h2>
+    <div class="note" style="margin-bottom:8px">URLを入れて「開かせる」を押すと、生徒のPCで30秒以内にそのページが新しいタブで開きます（いま開いているタブはそのまま）。指示は10分間有効です。生徒がログインしていて、拡張機能 0.19 以降のPCだけで動きます。</div>
+    <label>開くページのURL<input class="purl" placeholder="https://" autocomplete="off" spellcheck="false"></label>
+    <div class="row" style="margin-top:6px"><button class="pq" type="button" data-u="https://block-ai-assistant.pages.dev/portal/">ポータル</button><button class="pq" type="button" data-u="https://scratch.mit.edu/projects/editor/">Scratch（新しい作品）</button><button class="pq" type="button" data-u="https://scratch.mit.edu/mystuff/">Scratch（私の作品）</button></div>
+    <div class="row" style="margin-top:10px"><label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="ptg" value="all" checked style="width:auto;min-height:0">全員</label><label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="ptg" value="pick" style="width:auto;min-height:0">えらんだ生徒だけ</label></div>
+    <div class="ppick hidden" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px"></div>
+    <div class="row" style="margin-top:10px"><button class="pri psend" type="button">開かせる</button><button class="pcancel" type="button">取り消す</button></div>
+    <div class="msg hidden pmsg" style="margin-top:8px"></div>
+  </section>
   <section class="card admin hidden rep">
     <h2>保護者への報告</h2>
     <div class="note" style="margin-bottom:8px">生徒と日付を選ぶと、その日の記録が出ます。ひとことメモを書いて「報告文を作る」を押すと、AIが200〜300文字の報告文を作ります（名前は入りません）。直してからコピーして使ってください。記録は30日で消えます。</div>
@@ -205,6 +215,8 @@
     render();
     fillMonStudents();
     fillRepStudents();
+    fillPick();
+    pStatus();
   }
   function render() {
     const tb = $('.list');
@@ -334,6 +346,35 @@
     }
   });
   $('.zoomv').addEventListener('click', () => $('.zoomv').classList.add('hidden'));
+  // ---- 生徒のPCでページを開く ----
+  const pmsg = $('.pmsg'); pmsg.dataset.k = 'pmsg';
+  let pTimer = 0;
+  function fillPick() {
+    $('.ppick').innerHTML = students.map((x) => '<label style="flex-direction:row;align-items:center;gap:4px;font-size:14px"><input type="checkbox" value="' + x.id + '" style="width:auto;min-height:0">' + String(x.name || '').replace(/[<>&"]/g, '') + '</label>').join('');
+  }
+  document.querySelectorAll('input[name=ptg]').forEach((r) => r.addEventListener('change', () => { $('.ppick').classList.toggle('hidden', !document.querySelector('input[name=ptg][value=pick]').checked); }));
+  document.querySelectorAll('.pq').forEach((b) => b.addEventListener('click', () => { $('.purl').value = b.dataset.u; }));
+  async function pStatus() {
+    clearTimeout(pTimer);
+    const d = await api({ action: 'cmdStatus' }, '/api/monitor');
+    if (!d.ok || !d.cmd) return;
+    const total = d.cmd.targets === 'all' ? students.length : d.cmd.targets.length;
+    const names = d.acked.map((id) => (students.find((x) => x.id === id) || { name: id }).name).join('、');
+    msg(pmsg, d.active ? 'ok' : 'ng', (d.active ? '送りました：' : '時間切れ（10分）：') + d.cmd.url + '　開いた生徒 ' + d.acked.length + '/' + total + (names ? '（' + names + '）' : ''));
+    if (d.active) pTimer = setTimeout(pStatus, 5000);
+  }
+  $('.psend').addEventListener('click', async () => {
+    const pick = document.querySelector('input[name=ptg][value=pick]').checked;
+    const targets = pick ? [...document.querySelectorAll('.ppick input:checked')].map((x) => x.value) : 'all';
+    const d = await api({ action: 'sendOpen', url: $('.purl').value, targets }, '/api/monitor');
+    if (!d.ok) return msg(pmsg, 'ng', d.error || '送れませんでした');
+    pStatus();
+  });
+  $('.pcancel').addEventListener('click', async () => {
+    clearTimeout(pTimer);
+    const d = await api({ action: 'cancelOpen' }, '/api/monitor');
+    msg(pmsg, d.ok ? 'ok' : 'ng', d.ok ? '取り消しました（まだ開いていない生徒のPCでは開きません）。' : (d.error || '取り消せませんでした'));
+  });
   // ---- 保護者への報告 ----
   const rmsg = $('.rmsg'); rmsg.dataset.k = 'rmsg';
   const escR = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

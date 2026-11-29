@@ -46,6 +46,10 @@ async function cleanup(D) {
 const validHm = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s));
 const daysAgo = (date) => (Date.now() + 9 * 3600e3 - Date.parse(date + 'T00:00:00Z')) / 86400e3;
 
+async function readCmd(env) {
+  try { const raw = await env.USERS.get('cmd:open'); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+}
+
 export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
   if (url.searchParams.get('action') !== 'config') return fail('知らない操作です');
@@ -88,8 +92,43 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: true });
   }
 
+  // ---- 先生が開かせたいページ（生徒のPCの拡張機能が30秒おきに見にくる） ----
+  if (b.action === 'cmd') {
+    if (s.role !== 'student') return json({ ok: true, cmd: null });
+    const c = await readCmd(env);
+    if (!c || Date.now() > c.until || (c.targets !== 'all' && !c.targets.includes(s.id))) return json({ ok: true, cmd: null });
+    return json({ ok: true, cmd: { id: c.id, url: c.url } });
+  }
+  if (b.action === 'cmdAck') {
+    if (s.role !== 'student') return json({ ok: true });
+    const c = await readCmd(env);
+    if (c && c.id === String(b.id || '')) {
+      const k = 'cmdack:' + c.id;
+      const got = JSON.parse((await env.USERS.get(k)) || '[]');
+      if (!got.includes(s.id)) { got.push(s.id); await env.USERS.put(k, JSON.stringify(got), { expirationTtl: 86400 }); }
+    }
+    return json({ ok: true });
+  }
+
   // ---- ここから先生だけ ----
   if (s.role !== 'teacher') return fail('先生だけが使えます', 403);
+  if (b.action === 'sendOpen') {
+    let u;
+    try { u = new URL(String(b.url || '').trim()); } catch (e) { return fail('URLを正しく入れてください（https:// から）'); }
+    if (!/^https?:$/.test(u.protocol)) return fail('http:// か https:// のページだけ開けます');
+    const targets = b.targets === 'all' ? 'all' : (Array.isArray(b.targets) ? b.targets.map(String).filter((x) => /^[a-z0-9][a-z0-9_-]{0,39}$/.test(x)).slice(0, 200) : []);
+    if (targets !== 'all' && !targets.length) return fail('開かせる生徒をえらんでください');
+    const c = { id: String(Date.now()), url: u.href, targets, at: Date.now(), until: Date.now() + 10 * 60e3 };
+    await env.USERS.put('cmd:open', JSON.stringify(c), { expirationTtl: 3600 });
+    return json({ ok: true, cmd: c });
+  }
+  if (b.action === 'cancelOpen') { await env.USERS.delete('cmd:open'); return json({ ok: true }); }
+  if (b.action === 'cmdStatus') {
+    const c = await readCmd(env);
+    if (!c) return json({ ok: true, cmd: null });
+    const got = JSON.parse((await env.USERS.get('cmdack:' + c.id)) || '[]');
+    return json({ ok: true, cmd: c, acked: got, active: Date.now() <= c.until });
+  }
   if (b.action === 'getConfig') return json({ ok: true, config: cfg, active: isActive(cfg), shots: !!env.MON });
   if (b.action === 'setConfig') {
     const c = { day: Number(b.day), start: String(b.start || ''), end: String(b.end || ''), awaySec: Number(b.awaySec), enabled: b.enabled !== false };
