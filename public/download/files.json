@@ -1,0 +1,13 @@
+{
+ "version": "0.17.0",
+ "files": [
+  "background.js",
+  "content.js",
+  "icons/icon128.png",
+  "icons/icon16.png",
+  "icons/icon48.png",
+  "lock.js",
+  "manifest.json",
+  "page-bridge.js"
+ ]
+}

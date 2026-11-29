@@ -12,11 +12,13 @@ const local = {}; const session = {};
 const store = (o) => ({ get: async (k) => (k in o ? { [k]: o[k] } : {}), set: async (v) => Object.assign(o, v), remove: async (k) => { delete o[k]; } });
 let badge = '';
 let startTabs = null; const tabOps = [];
+let diskVer = '0.17.0'; let reloaded = 0;
 let now = 1000000;
 const ctx = {
   Date: Object.assign(function () { return new Date(now); }, { now: () => now }),
   console, URL, Uint8Array, setTimeout, String, btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
   fetch: async (url, opt) => {
+    if (String(url).startsWith('chrome-extension://x/manifest.json')) return { json: async () => ({ version: diskVer }) };
     if (String(url).includes('action=config')) return { json: async () => ({ active, awaySec: 30 }) };
     if (opt && opt.method === 'POST') { posts.push(JSON.parse(opt.body)); return { json: async () => ({ ok: true }) }; }
     return { blob: async () => { throw new Error('no'); } };
@@ -26,7 +28,7 @@ const ctx = {
     tabs: { query: async () => (startTabs || [tab]), update: async (id, o) => { tabOps.push(['update', id, o.url]); }, create: async (o) => { tabOps.push(['create', o.url]); }, captureVisibleTab: async () => 'data:image/jpeg;base64,AAAA', onActivated: on('act'), onUpdated: on('upd') },
     windows: { getLastFocused: async () => ({ id: 1, focused }), onFocusChanged: on('focus') },
     alarms: { create() {}, onAlarm: on('alarm') },
-    runtime: { onStartup: on('start'), onInstalled: on('inst'), onMessage: on('msg') },
+    runtime: { getURL: (p) => 'chrome-extension://x/' + p, getManifest: () => ({ version: '0.17.0' }), reload: () => { reloaded++; }, onStartup: on('start'), onInstalled: on('inst'), onMessage: on('msg') },
     action: { setBadgeText: async (o) => { badge = o.text; }, setBadgeBackgroundColor: async () => {}, setTitle: async () => {} }
   }
 };
@@ -56,6 +58,10 @@ const act = async () => { for (const f of L.act) await f({}); await new Promise(
   ok(!posts.some((p) => p.action === 'away'), '短い（30秒未満）よそ見は記録しない');
   active = false; now += 10 * 60e3; posts.length = 0; await tick();
   ok(badge === '' && !posts.length, '教室の時間外は何も送らず、REC も消える');
+  // フォルダのファイルが新しくなっていたら、自分で読みこみ直す
+  ok(reloaded === 0, 'ファイルが同じ版なら、読みこみ直さない');
+  diskVer = '0.18.0'; await tick();
+  ok(reloaded === 1, 'フォルダのファイルが新しい版になったら、拡張機能を読みこみ直す');
   // 起動したらポータルを開く
   startTabs = [{ id: 7, url: 'chrome://newtab/' }];
   for (const f of L.start) f();

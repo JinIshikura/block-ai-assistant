@@ -31,6 +31,16 @@
   Cache-Control: no-cache
   Content-Security-Policy: frame-ancestors https://scratch.mit.edu
 
-/download/*
+/download/block-ai-extension.zip
   Cache-Control: no-cache
   Content-Disposition: attachment; filename="block-ai-extension.zip"
+
+/download/files.json
+  Cache-Control: no-cache
+
+/update/*
+  Cache-Control: no-cache
+  X-Frame-Options: DENY
+
+/download/ext/*
+  Cache-Control: no-cache

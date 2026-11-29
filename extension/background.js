@@ -94,8 +94,16 @@ chrome.tabs.onUpdated.addListener((id, info, tab) => { if (tab.active && (info.u
 chrome.windows.onFocusChanged.addListener(() => { check(); });
 
 chrome.alarms.create('tick', { periodInMinutes: 1 });
+// 拡張機能のフォルダのファイルが新しくなっていたら（サーバーの「更新」ページで書きかえたとき）、自分で読みこみ直す
+async function selfUpdate() {
+  try {
+    const disk = await fetch(chrome.runtime.getURL('manifest.json') + '?t=' + Date.now(), { cache: 'no-store' }).then((r) => r.json());
+    if (disk && disk.version && disk.version !== chrome.runtime.getManifest().version) chrome.runtime.reload();
+  } catch (e) { /* noop */ }
+}
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name !== 'tick') return;
+  await selfUpdate();
   const on = await isOn();
   await setBadge(on);
   if (!on) return;

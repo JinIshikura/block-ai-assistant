@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>拡張機能を新しくする</title>
+<style>
+  body { margin: 0; background: #E9EDF2; font: 16px/1.75 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: #1F2328; }
+  main { max-width: 640px; margin: 40px auto; padding: 0 16px; }
+  .card { background: #fff; border-radius: 16px; padding: 26px 30px; display: flex; flex-direction: column; gap: 14px; }
+  h1 { margin: 0; font-size: 24px; color: #4B23A3; }
+  p { margin: 0; }
+  ol { margin: 0; padding-left: 1.4em; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 12px; padding: 14px 18px; min-height: 52px; background: #7C4FD0; color: #fff; cursor: pointer; }
+  button.sub { background: #fff; color: #1F2328; border: 1.5px solid #C5CCD6; font-weight: 400; }
+  button:disabled { background: #B9A6E6; cursor: wait; }
+  .msg { border-radius: 10px; padding: 10px 14px; }
+  .msg.ok { background: #E3F3E8; color: #1F5A32; }
+  .msg.ng { background: #FDE7DD; color: #9A330A; }
+  .msg.info { background: #F6F1FF; color: #3B2373; }
+  .msg:empty { display: none; }
+  code { background: #F1F3F6; border-radius: 6px; padding: 1px 6px; font-size: 15px; }
+  .bar { height: 10px; background: #EEF0F3; border-radius: 999px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: #7C4FD0; transition: width .2s; }
+  [hidden] { display: none !important; }
+  .small { font-size: 13px; color: #555B63; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>拡張機能を新しくする</h1>
+    <p class="ver"></p>
+    <div class="step1">
+      <p>「フォルダを選んで更新する」を押して、<b>いま使っている拡張機能のフォルダ</b>（中に <code>manifest.json</code> があるフォルダ）を選んでください。Chromeに「ファイルの編集を許可しますか？」と聞かれたら「ファイルを編集」を押します。</p>
+      <p class="small" style="margin-top:6px">同じ名前のファイルは上書きされます。2回目からは、前に選んだフォルダが使われます。</p>
+    </div>
+    <button class="go" type="button">フォルダを選んで更新する</button>
+    <div class="bar" hidden><div></div></div>
+    <div class="msg info out"></div>
+    <div class="done" hidden>
+      <ol>
+        <li>1分ほど待つと、拡張機能が自動で切りかわります（0.17 より古い拡張機能は自動で切りかわりません）。</li>
+        <li>切りかわらないときは、アドレスバーに <code>chrome://extensions</code> と入れて開き、「ブロックAIアシスタント」の 🔄（再読み込み）を押してください。 <button class="sub copy" type="button" style="min-height:0;padding:4px 10px;font-size:14px">chrome://extensions をコピー</button></li>
+        <li>Scratchのページを読みこみ直します（作品は先に保存してね）。</li>
+      </ol>
+    </div>
+    <p class="small zipalt">うまくいかないときは、<a href="/download/block-ai-extension.zip" download>ZIPでダウンロード</a>して、中の「block-ai-extension」フォルダのファイルで上書きしてください。</p>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  const NAME = 'ブロックAIアシスタント';
+  const $ = (s) => document.querySelector(s);
+  const out = $('.out');
+  const say = (t, kind) => { out.className = 'msg ' + (kind || 'info') + ' out'; out.textContent = t; };
+  let latest = '';
+  fetch('/config.json', { cache: 'no-store' }).then((r) => r.json()).then((c) => { latest = c.latestExtension || ''; $('.ver').textContent = '最新版：' + latest; }).catch(() => {});
+
+  // 選んだフォルダを覚えておく（2回目から選ばなくてよいように）
+  const DB = 'bai-update';
+  function idb(mode, fn) {
+    return new Promise((res, rej) => {
+      const q = indexedDB.open(DB, 1);
+      q.onupgradeneeded = () => q.result.createObjectStore('h');
+      q.onerror = () => rej(q.error);
+      q.onsuccess = () => { const tx = q.result.transaction('h', mode); const st = tx.objectStore('h'); const r = fn(st); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); };
+    });
+  }
+  const loadHandle = () => idb('readonly', (st) => st.get('dir')).catch(() => null);
+  const saveHandle = (h) => idb('readwrite', (st) => st.put(h, 'dir')).catch(() => null);
+
+  async function readManifest(dir) {
+    try { const f = await (await dir.getFileHandle('manifest.json')).getFile(); return JSON.parse(await f.text()); } catch (e) { return null; }
+  }
+  // 選んだフォルダが拡張機能のフォルダか確かめる（ひとつ外側を選んだときは、中の block-ai-extension を使う）
+  async function extDir(dir) {
+    const m = await readManifest(dir);
+    if (m && m.name === NAME) return { dir, m };
+    try {
+      const inner = await dir.getDirectoryHandle('block-ai-extension');
+      const m2 = await readManifest(inner);
+      if (m2 && m2.name === NAME) return { dir: inner, m: m2 };
+    } catch (e) { /* noop */ }
+    return null;
+  }
+  async function writeFile(root, path, blob) {
+    const parts = path.split('/');
+    let d = root;
+    for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
+    const fh = await d.getFileHandle(parts[parts.length - 1], { create: true });
+    const w = await fh.createWritable();
+    await w.write(blob);
+    await w.close();
+  }
+
+  if (!window.showDirectoryPicker) {
+    $('.go').hidden = true;
+    say('このブラウザでは、フォルダへの書きこみが使えません。下の「ZIPでダウンロード」を使ってください（Chromeのパソコン版なら使えます）。', 'ng');
+  }
+
+  $('.go').addEventListener('click', async () => {
+    const btn = $('.go');
+    btn.disabled = true;
+    try {
+      let found = null;
+      const saved = await loadHandle();
+      if (saved) {
+        try {
+          let p = await saved.queryPermission({ mode: 'readwrite' });
+          if (p !== 'granted') p = await saved.requestPermission({ mode: 'readwrite' });
+          if (p === 'granted') found = await extDir(saved);
+        } catch (e) { found = null; }
+      }
+      if (!found) {
+        let picked;
+        try { picked = await window.showDirectoryPicker({ id: 'block-ai-extension', mode: 'readwrite' }); } catch (e) { say('フォルダが選ばれませんでした。もう一度「フォルダを選んで更新する」を押してね。'); return; }
+        found = await extDir(picked);
+        if (!found) { say('このフォルダは拡張機能のフォルダではないようです。中に manifest.json があるフォルダ（「ブロックAIアシスタント」のフォルダ）を選んでね。', 'ng'); return; }
+        await saveHandle(found.dir);
+      }
+      const before = found.m.version || '?';
+      say('ファイルを書きかえています…');
+      const list = await fetch('/download/files.json', { cache: 'no-store' }).then((r) => r.json());
+      const bar = $('.bar');
+      bar.hidden = false;
+      let n = 0;
+      // manifest.json は最後に書く（途中で止まっても、古い版のまま動くように）
+      const files = list.files.filter((f) => f !== 'manifest.json').concat(['manifest.json']);
+      for (const f of files) {
+        const r = await fetch('/download/ext/' + f, { cache: 'no-store' });
+        if (!r.ok) throw new Error(f + ' を読みこめませんでした');
+        await writeFile(found.dir, f, await r.blob());
+        n++;
+        bar.firstElementChild.style.width = Math.round((n / files.length) * 100) + '%';
+      }
+      say('更新しました（' + before + ' → ' + (list.version || latest) + '）。下の手順で切りかえてね。', 'ok');
+      $('.done').hidden = false;
+      $('.step1').hidden = true;
+      btn.hidden = true;
+    } catch (e) {
+      say('うまく書きかえられませんでした（' + (e && e.message ? e.message : e) + '）。もう一度ためすか、ZIPでダウンロードしてね。', 'ng');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('.copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText('chrome://extensions'); $('.copy').textContent = 'コピーしました'; } catch (e) { /* noop */ } });
+})();
+</script>
+</body>
+</html>

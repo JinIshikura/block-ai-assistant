@@ -2988,13 +2988,10 @@
     updBox.innerHTML = '<div style="background:#fff;border-radius:16px;padding:24px 28px;max-width:520px;width:100%;display:flex;flex-direction:column;gap:12px">'
       + '<h2 style="margin:0;font-size:21px;color:#4B23A3">新しい拡張機能があります</h2>'
       + '<p style="margin:0" class="uv"></p>'
-      + '<p style="margin:0">最新版に切りかえますか？「ダウンロードする」を押すと、拡張機能のファイル（ZIP）がダウンロードされます。</p>'
-      + '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="udl" href="/download/block-ai-extension.zip" download="block-ai-extension.zip" style="flex:1;text-align:center;text-decoration:none;background:#7C4FD0;color:#fff;font-weight:700;border-radius:10px;padding:12px 16px">ダウンロードする</a>'
+      + '<p style="margin:0">最新版に切りかえますか？「切りかえる」を押すと、更新のページが開きます。拡張機能のフォルダを選ぶと、ファイルが自動で上書きされます。</p>'
+      + '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="udl" href="/update/" target="_blank" rel="noopener" style="flex:1;text-align:center;text-decoration:none;background:#7C4FD0;color:#fff;font-weight:700;border-radius:10px;padding:12px 16px">切りかえる</a>'
       + '<button class="ulater" type="button" style="font:inherit;border:1.5px solid #C5CCD6;background:#fff;border-radius:10px;padding:10px 16px;cursor:pointer">あとで</button></div>'
-      + '<ol class="usteps" hidden style="margin:0;padding-left:1.4em;background:#F6F7F9;border-radius:10px;padding:12px 12px 12px 2em">'
-      + '<li>ダウンロードしたZIPを右クリックして「すべて展開」する。できた「block-ai-extension」フォルダの中のファイルを、いま使っている拡張機能のフォルダに上書きする</li>'
-      + '<li>アドレスバーに <b>chrome://extensions</b> と入れて開き、「ブロックAIアシスタント」の 🔄（再読み込み）を押す</li>'
-      + '<li>Scratchのページを読みこみ直す（作品は先に保存してね）</li></ol>'
+      + '<p class="usteps" hidden style="margin:0;background:#F6F7F9;border-radius:10px;padding:10px 14px">開いたページの案内にそって進めてね。終わったら、このページを読みこみ直してね（作品は先に保存してね）。</p>'
       + '</div>';
     updBox.querySelector('.uv').textContent = 'いまの拡張機能：' + ((HOST && HOST.info.ext) || '古い版') + (latest ? '　→　最新版：' + latest : '');
     updBox.querySelector('.udl').addEventListener('click', () => { updBox.querySelector('.usteps').hidden = false; updBox.querySelector('.ulater').textContent = 'とじる'; });
