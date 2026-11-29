@@ -2734,6 +2734,15 @@
     return copy;
   }
 
+  // 保護者への報告文のための記録：生徒がAIに聞いたことの要点（ログインしている生徒だけ）
+  function logAi(q) {
+    try {
+      const A = window.BlockAuth;
+      const u = A && A.user();
+      if (!u || u.role !== 'student' || !A.token()) return;
+      fetch('/api/activity', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + A.token() }, body: JSON.stringify({ action: 'log', kind: 'ai', from: 'chat', q: String(q).slice(0, 300) }) }).catch(() => {});
+    } catch (e) { /* noop */ }
+  }
   async function send(raw, opts) {
     opts = opts || {};
     const text = String(raw || '').trim();
@@ -2754,6 +2763,7 @@
     if (!opts.fromInput) { /* ボタンからのときは入力欄をそのまま */ } else { input.value = ''; input.style.height = 'auto'; }
     clearHighlights();
     addMe(text);
+    logAi(text);
     try { chrome.runtime.sendMessage({ type: 'countQuestion' }, () => { void chrome.runtime.lastError; renderQuota(); }); } catch (e) { /* noop */ }
 
     const level = currentLevel();

@@ -49,6 +49,7 @@ w.eval(html.match(/<script>([\s\S]*)<\/script>/)[1]);
   await wait(30);
   ok($('.monf').elements.start.value === '10:00' && $('.monf').elements.day.value === '0', '見守りの設定（日曜 10:00〜）を表示');
   ok($('.mstu').options.length >= 2 && /sim01/.test($('.mstu').textContent), '見守りの「生徒」に生徒の名前が並ぶ');
+  ok($('.rstu').options.length >= 2 && /sim01/.test($('.rstu').textContent), '保護者への報告の「生徒」に生徒の名前が並ぶ');
   $('.mload').click(); await wait(80);
   ok(/YouTube/.test($('.mview').textContent) && $('.mview').querySelectorAll('figure').length === 1 && /1分31秒/.test($('.mview').textContent), '生徒の見守りの記録（離れた時間・スクショ）を表示');
   process.exit();

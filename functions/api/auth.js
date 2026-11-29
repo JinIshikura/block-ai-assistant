@@ -3,6 +3,7 @@ import {
   authReady, sameText, validId, validPassword, validInitialPassword, getUser, putUser, newStudent, setPassword,
   createSession, getSession, tooManyFails, addFail, clearFails, listStudents, makePassword, hashPassword, SIM_ID, sessionCookie
 } from '../../lib/auth.js';
+import { logAct } from '../../lib/activity.js';
 
 function json(obj, status, cookie) {
   const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
@@ -84,6 +85,8 @@ export async function onRequestPost({ request, env }) {
     if (b.ok && !p.cleared[ex]) p.cleared[ex] = Date.now();
     p.last = Date.now();
     await env.USERS.put('p:' + s.id, JSON.stringify(p));
+    // 保護者への報告文のための記録（その日に、どの問題に何回挑戦して、ヒントを何回見たか）
+    await logAct(env, s.id, 'learn', { ex, ok: !!b.ok, hints: Math.max(0, Math.min(9, Number(b.hints) || 0)) });
     return json({ ok: true, progress: p });
   }
   if (action === 'myProgress') {

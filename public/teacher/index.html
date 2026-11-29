@@ -130,6 +130,20 @@
     </div>
     <div class="mview" style="margin-top:12px"></div>
   </section>
+  <section class="card admin hidden rep">
+    <h2>保護者への報告</h2>
+    <div class="note" style="margin-bottom:8px">生徒と日付を選ぶと、その日の記録が出ます。ひとことメモを書いて「報告文を作る」を押すと、AIが200〜300文字の報告文を作ります（名前は入りません）。直してからコピーして使ってください。記録は30日で消えます。</div>
+    <div class="row">
+      <label style="flex:0 1 220px">生徒<select class="rstu" style="font:inherit;border:1.5px solid #C5CCD6;border-radius:8px;min-height:40px;padding:0 8px"></select></label>
+      <label style="flex:0 1 180px">日付<select class="rday" style="font:inherit;border:1.5px solid #C5CCD6;border-radius:8px;min-height:40px;padding:0 8px"></select></label>
+    </div>
+    <div class="rfacts" style="margin-top:10px;background:#F6F7F9;border-radius:8px;padding:10px 14px;font-size:14px;line-height:1.8"></div>
+    <label style="margin-top:10px">先生のひとことメモ（任意）<textarea class="rmemo" rows="2" maxlength="400" style="font:inherit;border:1.5px solid #C5CCD6;border-radius:8px;padding:8px 10px" placeholder="例：となりの子に変数の使い方を教えていた"></textarea></label>
+    <div class="row" style="margin-top:10px"><button class="pri rgen" type="button">報告文を作る</button></div>
+    <div class="msg hidden rmsg" style="margin-top:8px"></div>
+    <textarea class="rtext" rows="7" style="margin-top:10px;width:100%;box-sizing:border-box;font:inherit;line-height:1.8;border:1.5px solid #C5CCD6;border-radius:8px;padding:10px 12px" placeholder="ここに報告文が出ます"></textarea>
+    <div class="row" style="margin-top:8px;align-items:center"><button class="rcopy" type="button">コピー</button><button class="rsave" type="button">直した文を保存</button><span class="rcount note"></span></div>
+  </section>
   <div class="zoomv hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:50;display:flex;align-items:center;justify-content:center;padding:20px;cursor:zoom-out"><img style="max-width:100%;max-height:100%;border-radius:8px;background:#fff"></div>
   <section class="slips"></section>
 </main>
@@ -190,6 +204,7 @@
     students = d.students;
     render();
     fillMonStudents();
+    fillRepStudents();
   }
   function render() {
     const tb = $('.list');
@@ -319,6 +334,56 @@
     }
   });
   $('.zoomv').addEventListener('click', () => $('.zoomv').classList.add('hidden'));
+  // ---- 保護者への報告 ----
+  const rmsg = $('.rmsg'); rmsg.dataset.k = 'rmsg';
+  const escR = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function fillRepStudents() {
+    const sel = $('.rstu');
+    const cur = sel.value;
+    sel.innerHTML = students.length ? students.map((x) => '<option value="' + x.id + '">' + String(x.name || '').replace(/[<>&"]/g, '') + '（' + x.id + '）' + (x.sim ? '・シミュレーション用' : '') + '</option>').join('') : '<option value="">（生徒がいません）</option>';
+    if (cur && students.some((x) => x.id === cur)) sel.value = cur;
+    loadRepDays();
+  }
+  async function loadRepDays() {
+    const id = $('.rstu').value;
+    if (!id) return;
+    const d = await api({ action: 'days', id }, '/api/activity');
+    $('.rday').innerHTML = d.ok && d.days.length ? d.days.map((x) => '<option>' + x + '</option>').join('') : '<option value="">記録なし</option>';
+    if (!d.ok) msg(rmsg, 'ng', d.error || '記録を読みこめませんでした'); else msg(rmsg, 'ok', '');
+    loadRepDay();
+  }
+  const countR = () => { $('.rcount').textContent = $('.rtext').value.trim() ? '文字数 ' + $('.rtext').value.replace(/\s/g, '').length : ''; };
+  async function loadRepDay() {
+    const id = $('.rstu').value; const date = $('.rday').value;
+    $('.rfacts').innerHTML = ''; $('.rtext').value = ''; $('.rmemo').value = ''; countR();
+    if (!id || !date) { $('.rfacts').innerHTML = '<span class="note">この生徒の記録はまだありません。</span>'; return; }
+    const d = await api({ action: 'day', id, date }, '/api/activity');
+    if (!d.ok) { msg(rmsg, 'ng', d.error || '読みこめませんでした'); return; }
+    $('.rfacts').innerHTML = d.summary.length ? d.summary.map((l) => '・' + escR(l)).join('<br>') : '<span class="note">この日の自動の記録はありません（メモだけでも作れます）。</span>';
+    if (d.saved) { $('.rtext').value = d.saved.text || ''; $('.rmemo').value = d.saved.memo || ''; countR(); }
+  }
+  $('.rstu').addEventListener('change', loadRepDays);
+  $('.rday').addEventListener('change', loadRepDay);
+  $('.rtext').addEventListener('input', countR);
+  $('.rgen').addEventListener('click', async () => {
+    const id = $('.rstu').value; const date = $('.rday').value;
+    if (!id || !date) return msg(rmsg, 'ng', '生徒と日付を選んでください');
+    const b = $('.rgen'); b.disabled = true; b.textContent = '作っています…';
+    const d = await api({ action: 'report', id, date, memo: $('.rmemo').value }, '/api/activity');
+    b.disabled = false; b.textContent = $('.rtext').value ? '作りなおす' : '報告文を作る';
+    if (!d.ok) return msg(rmsg, 'ng', d.error || '作れませんでした');
+    $('.rtext').value = d.text; countR(); b.textContent = '作りなおす';
+    msg(rmsg, 'ok', '作りました。内容を確かめて、必要なら直してください。');
+  });
+  $('.rsave').addEventListener('click', async () => {
+    const id = $('.rstu').value; const date = $('.rday').value;
+    if (!id || !date) return;
+    const d = await api({ action: 'save', id, date, text: $('.rtext').value, memo: $('.rmemo').value }, '/api/activity');
+    msg(rmsg, d.ok ? 'ok' : 'ng', d.ok ? '保存しました。' : (d.error || '保存できませんでした'));
+  });
+  $('.rcopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('.rtext').value); msg(rmsg, 'ok', 'コピーしました。'); } catch (e) { $('.rtext').select(); document.execCommand('copy'); msg(rmsg, 'ok', 'コピーしました。'); }
+  });
   // 学習の進み具合
   let course = null;
   async function loadProgress() {

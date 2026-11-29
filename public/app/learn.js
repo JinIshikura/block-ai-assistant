@@ -444,7 +444,13 @@
   const loadDraft = (id) => { try { return localStorage.getItem(draftKey(id)); } catch (e) { return null; } };
   const saveDraft = (id, code, starter) => { try { if (code === starter) localStorage.removeItem(draftKey(id)); else localStorage.setItem(draftKey(id), code); } catch (e) { /* noop */ } };
   let draftTimer = 0;
-  function record(ok) { if (isStudent() && ex) authApi({ action: 'record', ex: ex.id, ok: !!ok }); }
+  function record(ok) { if (isStudent() && ex) authApi({ action: 'record', ex: ex.id, ok: !!ok, hints: hintsShown || 0 }); }
+  // 保護者への報告文のための記録：AIに聞いたことの要点
+  function logAi(q) {
+    const A = window.BlockAuth;
+    if (!isStudent() || !A || !A.token()) return;
+    fetch('/api/activity', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + A.token() }, body: JSON.stringify({ action: 'log', kind: 'ai', from: 'learn', q }) }).catch(() => {});
+  }
   const projectCache = {};
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1197,6 +1203,7 @@
   el.aiBtn.addEventListener('click', async () => {
     if (!ex || fails < AI_AFTER_FAILS || el.aiBtn.disabled) return;
     const q = el.aiIn.value.trim() || 'どこを直せばいいかわかりません';
+    logAi((ex ? '「' + ex.title + '」で ' : '') + q);
     el.aiBtn.disabled = true;
     el.aiReply.classList.remove('hidden');
     el.aiReply.textContent = '考えています…';

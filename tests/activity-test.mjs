@@ -1,0 +1,66 @@
+// 活動の記録と保護者への報告文（/api/activity）のテスト：node --experimental-sqlite tests/activity-test.mjs
+import fs from 'fs';
+import { onRequestPost as auth } from '/home/claude/block-ai-assistant/functions/api/auth.js';
+import { onRequestPost as act, onRequestOptions } from '/home/claude/block-ai-assistant/functions/api/activity.js';
+import { DatabaseSync } from 'node:sqlite';
+const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.exitCode = 1; };
+const store = new Map();
+const USERS = { async get(k) { return store.has(k) ? store.get(k) : null; }, async put(k, v) { store.set(k, v); }, async delete(k) { store.delete(k); },
+  async list({ prefix }) { return { keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }; } };
+const sql = new DatabaseSync(':memory:');
+const stmt = (q, args = []) => ({ bind: (...a) => stmt(q, a), run: async () => { sql.prepare(q).run(...args); return { success: true }; }, all: async () => ({ results: sql.prepare(q).all(...args) }), first: async () => sql.prepare(q).get(...args) || null });
+const MON = { prepare: (q) => stmt(q), batch: async (list) => { for (const x of list) await x.run(); return []; } };
+const env = { USERS, MON, TEACHER_ID: 'sensei', TEACHER_PASSWORD: 'pw-123456', ANTHROPIC_API_KEY: 'test' };
+// course.json と AI をまねる
+let aiPrompt = null;
+globalThis.fetch = async (url, opt) => {
+  const u = String(url);
+  if (u.endsWith('/learn/course.json')) return { json: async () => JSON.parse(fs.readFileSync('/home/claude/block-ai-assistant/public/learn/course.json', 'utf8')) };
+  if (u.startsWith('https://api.anthropic.com/')) { aiPrompt = JSON.parse(opt.body); return { ok: true, json: async () => ({ content: [{ type: 'text', text: '本日は学習モードでレッスン1に取り組みました。' + 'あ'.repeat(200) }] }) }; }
+  throw new Error('unexpected fetch ' + u);
+};
+const req = (path, body, opt = {}) => new Request('https://x.pages.dev' + path, { method: 'POST', headers: Object.assign({ 'content-type': opt.ct || 'application/json' }, opt.token ? { authorization: 'Bearer ' + opt.token } : {}, opt.cookie ? { cookie: 'bai_s=' + opt.cookie } : {}, opt.origin ? { origin: opt.origin } : {}), body: JSON.stringify(body) });
+const A = async (b, t) => (await auth({ request: req('/api/auth', b, { token: t }), env })).json();
+const C = async (b, opt) => { const r = await act({ request: req('/api/activity', b, opt), env }); return Object.assign(await r.json(), { status: r.status, acao: r.headers.get('access-control-allow-origin') }); };
+const T = (await A({ action: 'login', id: 'sensei', password: 'pw-123456' })).token;
+await A({ action: 'create', students: [{ id: 'kid1', name: 'たろう', password: 'abc123' }] }, T);
+const S = (await A({ action: 'login', id: 'kid1', password: 'abc123' })).token;
+// 学習モードの判定
+await A({ action: 'record', ex: 'l1e1', ok: false, hints: 1 }, S);
+await A({ action: 'record', ex: 'l1e1', ok: false, hints: 2 }, S);
+await A({ action: 'record', ex: 'l1e1', ok: true, hints: 2 }, S);
+await A({ action: 'record', ex: 'l1q1', ok: true }, S);
+// 作品のようす（Scratch のページから、クッキーで）
+let r = await C({ action: 'log', kind: 'project', pid: '123', title: 'リンゴキャッチ', blocks: 20, sprites: 2 }, { cookie: S, origin: 'https://scratch.mit.edu', ct: 'text/plain' });
+ok(r.ok && r.acao === 'https://scratch.mit.edu', 'Scratch のページから、クッキーのログインで作品のようすを受けとる');
+r = await C({ action: 'log', kind: 'project', pid: '123', title: 'リンゴキャッチ', blocks: 25, sprites: 2 }, { cookie: S, origin: 'https://scratch.mit.edu', ct: 'text/plain' });
+ok(r.skipped === 'recent', '同じ作品は8分に1回まで');
+sql.prepare("UPDATE act SET t = t - 600000 WHERE kind = 'project'").run();
+await C({ action: 'log', kind: 'project', pid: '123', title: 'リンゴキャッチ', blocks: 51, sprites: 3 }, { cookie: S, origin: 'https://scratch.mit.edu', ct: 'text/plain' });
+r = await C({ action: 'log', kind: 'ai', q: '当たり判定のしかたを教えて' }, { cookie: S, origin: 'https://scratch.mit.edu' });
+ok(r.status === 403, 'AIの相談の記録は、Scratch のページからは受けとらない');
+await C({ action: 'log', kind: 'ai', q: '当たり判定のしかたを教えて' }, { token: S });
+r = await C({ action: 'log', kind: 'project', pid: '1', blocks: 1, sprites: 1 }, { origin: 'https://evil.example' });
+ok(r.status === 403, 'ほかのサイトからは受けとらない');
+r = await C({ action: 'days', id: 'kid1' }, { token: S });
+ok(r.status === 403, '生徒は記録を見られない');
+r = await C({ action: 'days', id: 'kid1' }, { token: T });
+ok(r.ok && r.days.length === 1, '先生は記録のある日がわかる');
+const date = r.days[0];
+r = await C({ action: 'day', id: 'kid1', date }, { token: T });
+const sum = r.summary.join('\n');
+ok(/レッスン1/.test(sum) && /クリア 2問/.test(sum) && /ヒント 2回/.test(sum), 'その日の学習（レッスン・クリア数・ヒント）をまとめる');
+ok(/リンゴキャッチ/.test(sum) && /20→51/.test(sum) && /2→3/.test(sum), '作品づくり（ブロック・スプライトの増え方）をまとめる');
+ok(/当たり判定/.test(sum), 'AIへの相談をまとめる');
+r = await C({ action: 'report', id: 'kid1', date, memo: 'となりの子に教えていた' }, { token: T });
+ok(r.ok && /本日は/.test(r.text), '報告文を作る');
+const sent = JSON.stringify(aiPrompt);
+ok(/となりの子に教えていた/.test(sent) && /200〜300文字/.test(sent) && !/たろう/.test(sent) && !/kid1/.test(sent), 'AIには記録とメモだけをわたし、名前やIDはわたさない');
+r = await C({ action: 'day', id: 'kid1', date }, { token: T });
+ok(r.saved && /本日は/.test(r.saved.text) && r.saved.memo === 'となりの子に教えていた', '作った報告文とメモは保存され、あとで開ける');
+await C({ action: 'save', id: 'kid1', date, text: '直した文', memo: 'メモ' }, { token: T });
+r = await C({ action: 'day', id: 'kid1', date }, { token: T });
+ok(r.saved.text === '直した文', '直した文を保存できる');
+const o = await onRequestOptions({ request: new Request('https://x.pages.dev/api/activity', { method: 'OPTIONS', headers: { origin: 'https://scratch.mit.edu' } }) });
+ok(o.status === 204 && o.headers.get('access-control-allow-credentials') === 'true', 'Scratch のページからの事前確認に答える');
+process.exit();

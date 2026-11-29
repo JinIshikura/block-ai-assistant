@@ -2155,6 +2155,32 @@
     getBlockRects
   };
 
+  // 保護者への報告文のための記録：作品づくりのようす（作品の名前・ブロック数・スプライト数）を10分おきにサーバーへ
+  //  ログインはクッキーで確かめる（ログインしていなければサーバーが受けとらない）。学習用のタブでは送らない
+  (function projectLog() {
+    const API = 'https://block-ai-assistant.pages.dev/api/activity';
+    const isEditor = () => /^\/projects\/(\d+\/)?editor/.test(location.pathname) && !/blockai=learn/.test(location.hash);
+    function snap() {
+      if (!isEditor() || document.hidden) return;
+      let vm;
+      try { vm = vmOrThrow(); } catch (e) { return; }
+      let blocks = 0, sprites = 0;
+      try {
+        vm.runtime.targets.filter((t) => t.isOriginal).forEach((t) => {
+          if (!t.isStage) sprites++;
+          const bs = t.blocks && t.blocks._blocks ? Object.values(t.blocks._blocks) : [];
+          blocks += bs.filter((b) => !b.shadow).length;
+        });
+      } catch (e) { return; }
+      let title = '';
+      try { const inp = document.querySelector('input[class*="project-title-input"], [class*="project-title"] input'); title = (inp && inp.value) || ''; } catch (e) { title = ''; }
+      const pid = (/\/projects\/(\d+)/.exec(location.pathname) || [])[1] || '';
+      try { fetch(API, { method: 'POST', credentials: 'include', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ action: 'log', kind: 'project', pid, title, blocks, sprites }) }).catch(() => {}); } catch (e) { /* noop */ }
+    }
+    setTimeout(snap, 3 * 60e3);
+    setInterval(snap, 10 * 60e3);
+  })();
+
   window.addEventListener('message', async (ev) => {
     if (ev.source !== window) return;
     const d = ev.data;
