@@ -122,13 +122,13 @@
   .ea-cur { position: absolute; left: 0; right: 0; background: rgba(127,127,160,.13); }
   .ea-br { position: absolute; border: 1.5px solid #7FD18A; border-radius: 3px; box-sizing: border-box; }
   .ea-br.bad { border-color: #FF6B6F; background: rgba(255,107,111,.18); }
-  .ea-pop { position: absolute; z-index: 20; min-width: 260px; max-width: 460px; max-height: 236px; overflow: auto; background: #fff; color: #1F2328; border: 1px solid #C5CCD6; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.25); font: 14px/1.4 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; padding: 4px; }
-  .ea-item { display: flex; align-items: baseline; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  .ea-pop { position: absolute; z-index: 20; min-width: 260px; max-width: 460px; max-height: 236px; overflow: auto; background: #fff; color: #1F2328; border: 1px solid #C5CCD6; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.25); font: 13px/1.35 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; padding: 3px; }
+  .ea-item { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
   .ea-item.on { background: #EDE6FB; }
   .ea-item b { font-family: "BIZ UDGothic", Consolas, Menlo, monospace; font-weight: 700; color: #3B2C82; }
   .ea-item .k { flex: none; font-size: 11px; color: #fff; border-radius: 4px; padding: 1px 5px; background: #8A93A3; }
   .ea-item .k.fn { background: #4C97FF; } .ea-item .k.kw { background: #E6A21A; } .ea-item .k.var { background: #FF8C1A; } .ea-item .k.hat { background: #C7A700; } .ea-item .k.list { background: #FF661A; }
-  .ea-item .d { color: #555B63; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  .ea-item .d { color: #555B63; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
   .ea-foot { font-size: 11px; color: #6B7280; padding: 4px 8px 2px; border-top: 1px solid #EEF0F3; margin-top: 2px; }
   .ea-bar { flex: none; min-height: 30px; display: flex; align-items: center; gap: 8px; padding: 4px 12px; font: 13px/1.4 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: #AEB4BE; background: rgba(127,127,160,.08); border-top: 1px solid rgba(127,127,160,.2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .ea-bar code u { text-decoration: none; background: rgba(156,196,255,.25); border-radius: 3px; padding: 0 2px; }
@@ -449,13 +449,21 @@
       f.textContent = '↑↓でえらぶ　Enter / Tab で入れる　Esc で閉じる';
       pop.appendChild(f);
       pop.hidden = false;
+      // 候補は、いつも入力している行の下に出す（書いている所を隠さない）
       const m = metrics();
-      const p = posOf(popFrom, m);
+      let p = posOf(popFrom, m);
       const H = wrap.clientHeight;
-      const ph = Math.min(pop.scrollHeight, 236);
-      let top = p.y + m.lh + 2;
-      if (top + ph > H && p.y - ph - 2 > 0) top = p.y - ph - 2;
-      pop.style.top = Math.max(0, Math.min(top, H - ph)) + 'px';
+      const NEED = 96;
+      let top = p.y + m.lh + 4;
+      if (H - top < NEED && ta.scrollHeight > ta.clientHeight) {
+        // 下に場所がないときは、コード欄を少し上に送って場所を作る
+        ta.scrollTop += NEED - (H - top);
+        ta.dispatchEvent(new Event('scroll'));
+        p = posOf(popFrom, m);
+        top = p.y + m.lh + 4;
+      }
+      pop.style.maxHeight = Math.max(60, Math.min(236, H - top - 4)) + 'px';
+      pop.style.top = Math.max(0, top) + 'px';
       pop.style.left = Math.max(0, Math.min(p.x, wrap.clientWidth - 270)) + 'px';
       const on = pop.children[sel];
       if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
