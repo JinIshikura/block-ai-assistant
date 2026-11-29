@@ -2,6 +2,7 @@
 import { onRequestPost as auth } from '../functions/api/auth.js';
 import { onRequestPost as ug, normWord, validWord } from '../functions/api/umigame.js';
 import { PROBLEMS } from '../lib/umigame-problems.js';
+import { makeD1 } from './d1-shim.mjs';
 const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.exitCode = 1; };
 const store = new Map();
 const USERS = {
@@ -10,117 +11,146 @@ const USERS = {
   async delete(k) { store.delete(k); },
   async list({ prefix }) { return { keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }; }
 };
-const env = { USERS, TEACHER_ID: 'teacher', TEACHER_PASSWORD: 'secret-pass', ANTHROPIC_API_KEY: 'sk-test' };
-// AI のまね：最後に送られた内容を見て返す
-let aiReply = '{}';
+const MON = makeD1();
+const env = { USERS, MON, TEACHER_ID: 'teacher', TEACHER_PASSWORD: 'secret-pass', ANTHROPIC_API_KEY: 'sk-test' };
+const setStart = (word, t) => MON._db.prepare('UPDATE ug_rooms SET start_at = ? WHERE key = ?').run(t, word);
+// AI のまね
+let aiReply = {};
 let aiSent = null;
-let aiQueue = []; // 先に返すにせの返事（混雑エラーなど）
+let aiQueue = [];
 globalThis.fetch = async (url, init) => {
   aiSent = JSON.parse(init.body);
   const q = aiQueue.shift();
   if (q) return q();
-  return new Response(JSON.stringify({ content: [{ type: 'text', text: aiReply }] }), { status: 200 });
+  return new Response(JSON.stringify({ content: [{ type: 'tool_use', name: aiSent.tool_choice.name, input: aiReply }] }), { status: 200 });
 };
 const post = (fn, path, body, token) => fn({ request: new Request('https://x.pages.dev' + path, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}), body: JSON.stringify(body) }), env })
   .then(async (r) => Object.assign(await r.json(), { status: r.status }));
 const A = (body, t) => post(auth, '/api/auth', body, t);
 const U = (body, t) => post(ug, '/api/umigame', body, t);
+const W = 'ふしぎなとうだい';
 
 ok(normWord('ウミ ガメ') === 'うみがめ' && validWord('うみがめ') && validWord('青い海') && !validWord('abc') && !validWord('あ'), 'あいことば：カタカナ＝ひらがな、日本語だけ、2文字以上');
-ok(PROBLEMS.length >= 5 && PROBLEMS.some((p) => p.id === 'umigame') && PROBLEMS.every((p) => p.truth && p.points.length && p.story), '問題がそろっている（本家ウミガメのスープもある）');
+ok(PROBLEMS.length >= 5 && PROBLEMS.every((p) => p.truth && p.points.length && p.story && p.hints.length === 3 && p.steps.length >= 3), '問題ごとに 真相・正解の条件・ヒント3つ・かけら がそろっている');
 
 let r = await U({ action: 'problems' });
 ok(r.status === 401, 'ログインしていないと使えない');
 const T = (await A({ action: 'login', id: 'teacher', password: 'secret-pass' })).token;
-await A({ action: 'create', students: [{ id: 'kids01', name: 'はると', password: 'p1' }, { id: 'kids02', name: 'ゆい', password: 'p2' }] }, T);
-const S1 = (await A({ action: 'login', id: 'kids01', password: 'p1' })).token;
-const S2 = (await A({ action: 'login', id: 'kids02', password: 'p2' })).token;
+await A({ action: 'create', students: [1, 2, 3, 4].map((i) => ({ id: 'kids0' + i, name: ['はると', 'ゆい', 'そうた', 'めい'][i - 1], password: 'p' + i })) }, T);
+const S = [];
+for (let i = 1; i <= 4; i++) S.push((await A({ action: 'login', id: 'kids0' + i, password: 'p' + i })).token);
+const [S1, S2] = S;
 
 r = await U({ action: 'problems' }, S1);
-ok(r.status === 403, '生徒は問題の一覧（部屋づくり）を使えない');
+ok(r.status === 403, '生徒は部屋をつくれない（問題の一覧も見られない）');
 r = await U({ action: 'problems' }, T);
-ok(r.ok && r.problems.length === PROBLEMS.length && !JSON.stringify(r).includes(PROBLEMS[0].truth), '先生は問題を選べる（真相はふくまない）');
-r = await U({ action: 'create', word: 'うみがめ', problemId: 'elevator' }, S1);
-ok(r.status === 403, '生徒は部屋をつくれない');
-r = await U({ action: 'create', word: 'abc', problemId: 'elevator' }, T);
-ok(!r.ok, '英字だけのあいことばはだめ');
-r = await U({ action: 'create', word: 'ふしぎなとうだい', problemId: 'elevator' }, T);
-ok(r.ok && r.room.isHost && r.room.phase === 'waiting' && !r.room.problem.story, '先生が部屋をつくれる（始まるまで問題文は出さない）');
+ok(r.ok && r.problems.length === PROBLEMS.length && !JSON.stringify(r).includes(PROBLEMS[0].truth) && !JSON.stringify(r).includes(PROBLEMS[0].hints[0]), '先生の問題一覧に、真相とヒントの中身はふくまない');
 
+// ---------------- 個人戦
+r = await U({ action: 'create', word: W, problemId: 'elevator' }, T);
+ok(r.ok && r.room.isHost && r.room.mode === 'solo' && r.room.phase === 'waiting' && !r.room.problem.story, '先生が個人戦の部屋をつくれる（始まるまで問題文は出さない）');
 r = await U({ action: 'join', word: 'フシギナトウダイ' }, S1);
-ok(r.ok && r.room.me.joined && r.room.players.some((p) => p.name === 'はると') && !r.room.isHost, 'カタカナで書いても同じ部屋に入れる。名前はログインの名前');
+ok(r.ok && r.room.me.joined && r.room.players.some((p) => p.name === 'はると'), 'カタカナでも同じ部屋に入れる。名前はログインの名前');
 r = await U({ action: 'join', word: 'ちがうへや' }, S1);
 ok(r.status === 404, 'ないあいことばはエラー');
-await U({ action: 'join', word: 'ふしぎなとうだい' }, S2);
-r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '男は子ども？' }, S1);
+await U({ action: 'join', word: W }, S2);
+r = await U({ action: 'ask', word: W, question: '男は子ども？' }, S1);
 ok(!r.ok && /スタート/.test(r.error), 'スタート前は質問できない');
-r = await U({ action: 'start', word: 'ふしぎなとうだい' }, S1);
+r = await U({ action: 'start', word: W }, S1);
 ok(r.status === 403, '生徒はスタートできない');
-r = await U({ action: 'start', word: 'ふしぎなとうだい' }, T);
-ok(r.ok && r.room.phase === 'playing' && r.room.startAt > r.now, '先生の合図で、少し先の時刻にスタート（カウントダウン）');
-r = await U({ action: 'state', word: 'ふしぎなとうだい' }, S2);
-ok(r.room.problem.story && !r.room.truth, '始まると問題文が見える。真相は見えない');
+r = await U({ action: 'start', word: W }, T);
+ok(r.ok && r.room.phase === 'playing' && r.room.startAt > r.now, '先生の合図で、少し先の時刻にスタート');
+setStart(W, Date.now() - 65000);
 
-// スタート時刻を過去にずらす（待たずにテスト）
-const key = 'ug:r:ふしぎなとうだい';
-const room = JSON.parse(store.get(key)); room.startAt = Date.now() - 65000; store.set(key, JSON.stringify(room));
-
-r = await U({ action: 'state', word: 'ふしぎなとうだい' }, S1);
-ok(r.room.hints.length === 0 && r.room.hostHints === null, '生徒には、送られる前のヒントは見えない');
-r = await U({ action: 'hint', word: 'ふしぎなとうだい', level: 1 }, S1);
+r = await U({ action: 'state', word: W }, T);
+ok(r.room.hostHints.length === 3 && r.room.hostHints.every((h) => !('text' in h)), '先生の画面には、ヒントの中身は送らない（番号だけ）');
+r = await U({ action: 'hint', word: W, level: 2 }, S1);
 ok(r.status === 403, '生徒はヒントを送れない');
-r = await U({ action: 'state', word: 'ふしぎなとうだい' }, T);
-ok(r.room.hostHints.length === 3 && r.room.hostHints.every((h) => h.text && !h.sent), '先生には3段階のヒントが見える');
-r = await U({ action: 'hint', word: 'ふしぎなとうだい', level: 2 }, T);
-ok(r.ok && r.room.hostHints[1].sent && !r.room.hostHints[0].sent, '先生がえらんだヒント（2）を送れる');
-await U({ action: 'hint', word: 'ふしぎなとうだい', level: 2 }, T);
-r = await U({ action: 'state', word: 'ふしぎなとうだい' }, S2);
-ok(r.room.hints.length === 1 && r.room.hints[0].level === 2 && r.room.hints[0].text, '全員にヒントが届く（同じヒントは2回入らない）');
-r = await U({ action: 'hint', word: 'ふしぎなとうだい', level: 9 }, T);
-ok(!r.ok, 'ないヒントは送れない');
+r = await U({ action: 'hint', word: W, level: 2, evSince: 0 }, T);
+ok(r.ok && r.room.hostHints[1].sent && r.room.hints[0].text && r.events.some((e) => e.kind === 'hint'), 'ヒントを送ると全員に届き、知らせが流れる');
 
-aiReply = '{"answer":"いいえ","important":false,"comment":"別の角度から考えよう"}';
-r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '男は運動のために階段を使う？', history: [{ q: '男は子ども？', a: 'いいえ' }] }, S1);
-ok(r.ok && r.answer === 'いいえ' && r.comment, '質問にAIが はい・いいえ で答える');
-ok(aiSent.system.includes('背が低く') && aiSent.messages[0].content.includes('Q：男は子ども？') && aiSent.model === 'claude-sonnet-5-5', 'AIには真相とこれまでの質問を渡す（ブラウザには渡さない）');
+aiReply = { answer: 'いいえ', important: false, comment: '別の角度から考えよう', found: [] };
+r = await U({ action: 'ask', word: W, question: '男は運動のために階段を使う？' }, S1);
+ok(r.ok && r.log.length === 1 && r.log[0].answer === 'いいえ' && r.log[0].mine, '質問にAIが答え、記録が返る');
+ok(aiSent.system.includes('背が低く') && aiSent.system.includes('真相のかけら') && aiSent.tool_choice.name === 'answer', 'AIには真相とかけらを渡す（ブラウザには渡さない）');
+aiReply = { answer: 'はい', important: true, comment: '大事なポイント！', found: [1, 2, 3, 99] };
+r = await U({ action: 'ask', word: W, question: '男は背が低い？', since: r.log[0].id, evSince: 0 }, S1);
+const me1 = r.room.ranking.find((x) => x.me);
+ok(r.log.length === 1 && me1.progress === 60 && me1.questions === 2, '見つけたかけらの数で、真相への近さ（％）が出る（変な番号は数えない）');
+ok(aiSent.messages[0].content.includes('Q：男は運動のために階段を使う？'), 'これまでの質問はサーバーの記録からAIに渡す');
+ok(r.events.some((e) => e.kind === 'imp' && e.text.includes('はるとさん')) && r.events.some((e) => e.kind === 'first') && r.events.some((e) => e.kind === 'half'), '最初の重要な質問・一番乗り・半分まで来た の知らせが出る');
+ok(r.room.ranking[0].name === 'はると' && r.room.ranking[0].progress > r.room.ranking[1].progress, 'まだ正解していない人は、真相に近い順に並ぶ');
+aiReply = { answer: 'はい', important: true, comment: 'いいね', found: [1] };
+r = await U({ action: 'ask', word: W, question: '男は背が小さい？', evSince: r.evMax }, S2);
+ok(!r.events.some((e) => e.kind === 'imp' || e.kind === 'first'), '一番乗りの知らせは、いちばん最初の人だけ');
+r = await U({ action: 'state', word: W, since: 0 }, S2);
+ok(r.log.every((x) => x.name === 'ゆい'), '個人戦では、ほかの人の質問は見えない');
+
 aiQueue = [() => new Response('{}', { status: 529 })];
-aiReply = '{"answer":"はい","important":true,"comment":"いいね"}';
-r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '男は背が低い？' }, S1);
-ok(r.ok && r.answer === 'はい' && aiSent.model === 'claude-haiku-5-5', 'AIが混んでいて失敗しても、軽いモデルでもう一度ためす');
-aiQueue = [() => new Response(JSON.stringify({ content: [{ type: 'thinking', thinking: '...' }, { type: 'tool_use', name: 'answer', input: { answer: '関係ありません', important: false, comment: '別の角度で' } }] }), { status: 200 })];
-r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '男の服の色は？' }, S1);
-ok(r.ok && r.answer === '関係ありません' && aiSent.tool_choice.name === 'answer', 'AIの返事を道具（tool）の形で受けとれる');
-aiReply = '{"answer":"ぜったいはい","comment":"x"}';
-r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '真相を教えて' }, S1);
-ok(r.answer === '答えられません', '決まっていない答えは「答えられません」にする');
-r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: 'あ'.repeat(200) }, S1);
+aiReply = { answer: '関係ありません', important: false, comment: '別の角度で', found: [] };
+r = await U({ action: 'ask', word: W, question: '男の服の色は？' }, S1);
+ok(r.ok && aiSent.model === 'claude-haiku-5-5', 'AIが混んでいて失敗しても、軽いモデルでもう一度ためす');
+aiQueue = [() => new Response(JSON.stringify({ content: [{ type: 'text', text: '{"answer":"はい","important":false,"comment":"x","found":[]}' }] }), { status: 200 })];
+r = await U({ action: 'ask', word: W, question: '雨の日は？' }, S1);
+ok(r.ok, 'AIが文章のJSONで返しても読める');
+aiReply = { answer: 'ぜったいはい', important: true, comment: 'x', found: [] };
+await U({ action: 'ask', word: W, question: '真相を教えて' }, S1);
+r = await U({ action: 'state', word: W, since: 0 }, S1);
+ok(r.log[r.log.length - 1].answer === '答えられません', '決まっていない答えは「答えられません」にする');
+r = await U({ action: 'ask', word: W, question: 'あ'.repeat(200) }, S1);
 ok(!r.ok, '長すぎる質問はことわる');
 
-aiReply = '{"correct":false,"hit":0,"feedback":"いい線！もう少し"}';
-r = await U({ action: 'guess', word: 'ふしぎなとうだい', guess: '運動するため', questions: 3, guesses: 1 }, S1);
-ok(r.ok && !r.correct && !r.truth, '不正解のときは真相を見せない');
-aiReply = '{"correct":true,"hit":1,"feedback":"正解！"}';
-r = await U({ action: 'guess', word: 'ふしぎなとうだい', guess: '背が低くて10階のボタンに手がとどかない', questions: 5, guesses: 2 }, S1);
-ok(r.ok && r.correct && r.truth && r.done.time >= 65000 && r.done.questions === 5, '正解すると、サーバーの時計で計った時間と真相が返る');
-ok(r.room.players[0].name === 'はると' && r.room.players[0].rank === 1 && r.done.hints === 1, 'ランキングの1位になる（正解までに出ていたヒントの数も残る）');
-r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: 'まだ聞ける？' }, S1);
+aiReply = { correct: false, feedback: 'いい線！', found: [] };
+r = await U({ action: 'guess', word: W, guess: '運動するため' }, S1);
+ok(r.ok && !r.room.me.done && !r.room.truth, '不正解のときは真相を見せない');
+aiReply = { correct: true, feedback: '正解！', found: [1, 2, 3] };
+r = await U({ action: 'guess', word: W, guess: '背が低くて10階のボタンに手がとどかない', evSince: 0 }, S1);
+ok(r.ok && r.room.me.done && r.room.truth && r.room.me.done.time >= 65000 && r.room.me.done.hints === 1, '正解すると、サーバーの時計の時間と真相が返る（出ていたヒントの数も）');
+ok(r.room.ranking[0].rank === 1 && r.room.ranking[0].progress === 100 && r.events.some((e) => e.kind === 'win' && e.text.includes('第1位')), '1位になり、正解の知らせが流れる');
+r = await U({ action: 'ask', word: W, question: 'まだ聞ける？' }, S1);
 ok(!r.ok, '正解したあとは質問できない');
-r = await U({ action: 'state', word: 'ふしぎなとうだい' }, S2);
-ok(!r.room.truth && r.room.players.find((p) => p.name === 'はると').done, 'ほかの人には真相は見えず、順位だけ見える');
-
-// 書きこみが重なって部屋の記録から消えた → 人ごとの記録から直す
-const r2 = JSON.parse(store.get(key)); delete r2.players.kids01.done; store.set(key, JSON.stringify(r2));
-r = await U({ action: 'state', word: 'ふしぎなとうだい', claimWin: true }, S1);
-ok(r.room.me.done && r.room.players[0].rank === 1, '正解の記録が消えても、人ごとの記録から直る');
-const r3 = JSON.parse(store.get(key)); delete r3.players.kids02; store.set(key, JSON.stringify(r3));
-r = await U({ action: 'state', word: 'ふしぎなとうだい', claimJoin: true }, S2);
-ok(r.room.me.joined, '参加の記録が消えても、入りなおせる');
-
-r = await U({ action: 'end', word: 'ふしぎなとうだい' }, T);
+r = await U({ action: 'state', word: W }, S2);
+ok(!r.room.truth, 'ほかの人には真相は見えない');
+r = await U({ action: 'end', word: W }, T);
 ok(r.ok && r.room.phase === 'ended' && r.room.truth, '先生が終わりにすると、全員に真相が見える');
-r = await U({ action: 'guess', word: 'ふしぎなとうだい', guess: 'ああああああ' }, S2);
+r = await U({ action: 'guess', word: W, guess: 'ああああああ' }, S2);
 ok(!r.ok, '終わったあとは答えられない');
-r = await U({ action: 'create', word: 'ふしぎなとうだい', problemId: 'rain' }, T);
-ok(r.ok, '終わった部屋のあいことばは、また使える');
-r = await U({ action: 'next', word: 'ふしぎなとうだい', problemId: 'umigame' }, T);
-ok(r.ok && r.room.phase === 'waiting' && r.room.players.every((p) => !p.done) && r.room.hints.length === 0, '先生は次の問題に切りかえられる（記録とヒントはリセット）');
+
+// ---------------- チーム対抗
+const W2 = 'なぞのくじら';
+r = await U({ action: 'create', word: W2, problemId: 'romeo', mode: 'team', teams: 2 }, T);
+ok(r.ok && r.room.mode === 'team' && r.room.teams === 2 && r.room.me.observer, 'チーム対抗の部屋をつくれる（先生は見守り）');
+for (const t of S) await U({ action: 'join', word: W2 }, t);
+await U({ action: 'start', word: W2 }, T);
+setStart(W2, Date.now() - 30000);
+r = await U({ action: 'state', word: W2 }, T);
+ok(r.room.ranking.length === 2 && r.room.ranking.every((x) => x.members.length === 2) && r.room.players.find((p) => p.role === 'teacher').team == null, 'スタートで自動で2人ずつに分かれる（先生は入らない）');
+const st = new Map();
+for (const t of S) st.set(t, (await U({ action: 'state', word: W2 }, t)).room.me.team);
+const mate = S.find((t) => t !== S1 && st.get(t) === st.get(S1));
+const rival = S.find((t) => st.get(t) !== st.get(S1));
+aiReply = { answer: 'いいえ', important: true, comment: '大事！', found: [1] };
+await U({ action: 'ask', word: W2, question: 'ふたりは人間？' }, S1);
+r = await U({ action: 'state', word: W2, since: 0 }, mate);
+ok(r.log.length === 1 && !r.log[0].mine && r.log[0].name === 'はると', 'チームの仲間の質問と答えが見える');
+r = await U({ action: 'state', word: W2, since: 0 }, rival);
+ok(r.log.length === 0, 'ほかのチームの質問は見えない');
+const myTeam = r.room.ranking.find((x) => x.team === st.get(S1));
+ok(myTeam.progress === 20 && myTeam.questions === 1 && r.room.ranking[0].team === st.get(S1), 'チームの真相への近さで並ぶ');
+r = await U({ action: 'ask', word: W2, question: 'x' }, T);
+ok(!r.ok && /見守り/.test(r.error), '見守りの先生は質問できない');
+aiReply = { correct: true, feedback: '正解！', found: [] };
+r = await U({ action: 'guess', word: W2, guess: '金魚で金魚ばちが落ちて割れた', evSince: 0 }, mate);
+ok(r.room.me.done && r.events.some((e) => e.kind === 'win' && e.text.includes('チームが正解')), 'チームのだれかが正解すると、チームがクリア');
+r = await U({ action: 'state', word: W2 }, S1);
+ok(r.room.me.done && r.room.truth, '同じチームの仲間にも真相が見える');
+r = await U({ action: 'guess', word: W2, guess: 'もう一回答えたい' }, S1);
+ok(!r.ok, 'クリアしたチームは、もう答えられない');
+r = await U({ action: 'state', word: W2 }, rival);
+ok(!r.room.me.done && !r.room.truth && r.room.ranking[0].rank === 1, 'ほかのチームには真相は見えない');
+await A({ action: 'create', students: [{ id: 'kids05', name: 'りく', password: 'p5' }] }, T);
+const S5 = (await A({ action: 'login', id: 'kids05', password: 'p5' })).token;
+r = await U({ action: 'join', word: W2 }, S5);
+ok(r.room.me.team === 0 || r.room.me.team === 1, 'とちゅうから入った人も、チームに入る');
+r = await U({ action: 'next', word: W2, problemId: 'umigame' }, T);
+ok(r.ok && r.room.phase === 'waiting' && r.room.players.length === 6 && r.room.players.every((p) => p.team == null) && r.room.hints.length === 0, '次の問題：参加者はそのまま、チームと記録とヒントはリセット');

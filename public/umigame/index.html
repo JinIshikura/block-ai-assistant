@@ -57,6 +57,17 @@
       <p class="hint">問題をえらんで、あいことばを決めてね。生徒はあいことばで入ります。</p>
     </div>
     <div class="problems" id="problemList"></div>
+    <div class="mode-row">
+      <span class="mode-label">あそびかた</span>
+      <div class="seg" role="radiogroup">
+        <button type="button" class="seg-b on" data-mode="solo">個人戦</button>
+        <button type="button" class="seg-b" data-mode="team">チーム対抗</button>
+      </div>
+      <label class="team-count" id="teamCountBox" hidden>チーム数
+        <select id="teamCount"><option value="2">2チーム</option><option value="3">3チーム</option><option value="4">4チーム</option><option value="5">5チーム</option><option value="6">6チーム</option></select>
+      </label>
+      <span class="mode-note" id="modeNote">ひとりずつ質問して、正解までのタイムで勝負</span>
+    </div>
     <form class="create-row" id="createForm" autocomplete="off">
       <label>あいことば<input class="word-input sm" id="createWord" maxlength="12" placeholder="ひらがな・漢字で2〜12文字" spellcheck="false"></label>
       <button class="ghost" type="button" id="diceBtn">おまかせ</button>
@@ -71,7 +82,7 @@
   <div class="wait-card card">
     <p class="eyebrow">あいことば</p>
     <div class="big-word" id="waitWord"></div>
-    <div class="wait-problem"><span class="lv" id="waitLevel"></span><span id="waitTitle"></span></div>
+    <div class="wait-problem"><span class="lv" id="waitLevel"></span><span id="waitTitle"></span><span class="mode-pill" id="waitMode"></span></div>
     <div class="players" id="waitPlayers"></div>
     <div class="host-only" id="waitHost" hidden>
       <button class="primary huge" type="button" id="startBtn">スタートの合図を出す</button>
@@ -106,6 +117,7 @@
 
   <section class="col center card chat-card">
     <div class="toast" id="toast" hidden></div>
+    <div class="team-band" id="teamBand" hidden></div>
     <div class="tabs" role="tablist">
       <button type="button" class="tab on" id="tabAsk" role="tab">質問する</button>
       <button type="button" class="tab" id="tabGuess" role="tab">答えを言う</button>
@@ -149,7 +161,7 @@
     <div class="card host-card" id="hostBox" hidden>
       <h3>先生のそうさ</h3>
       <div class="hint-send" id="hintSend" hidden>
-        <p class="hs-title">ヒントを全員に送る</p>
+        <p class="hs-title">ヒントを全員に送る <small>（中身は生徒の画面にだけ出ます）</small></p>
         <div id="hintBtns"></div>
       </div>
       <button class="danger" type="button" id="endBtn">終わりにして真相を見せる</button>
@@ -161,6 +173,7 @@
 <div class="count" id="count" hidden><div class="count-n" id="countN">3</div><p>問題が開きます</p></div>
 <div class="boot" id="boot"><p id="bootMsg">読みこみ中…</p></div>
 <div class="confetti" id="confetti" aria-hidden="true"></div>
+<div class="danmaku" id="danmaku" aria-live="polite"></div>
 
 <script>
 window.BlockAuthOptions = { noBack: true, lead: 'ウミガメのスープで遊ぶには、教室のIDとパスワードでログインしてね。' };

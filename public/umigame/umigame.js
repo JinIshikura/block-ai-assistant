@@ -1,20 +1,23 @@
 /* ウミガメのスープ タイムアタック（画面）
  *  - ログインは /app/login.js（Scratchの拡張機能・ポータルと同じ教室のID）。ログインしていないと使えない
- *  - サーバーは /api/umigame。真相はサーバーだけが持つ
- *  - 部屋の様子は2.5秒ごとに読みなおす。時間はサーバーの時計に合わせる
- *  - 自分の質問の記録は、このタブの保存領域（sessionStorage）に残す（読みこみなおしても消えない）
+ *  - サーバーは /api/umigame。真相・ヒントの中身・かけらはサーバーだけが持つ
+ *  - 部屋の様子は2秒ごとに読みなおす（質問の記録・知らせは、前回より新しい分だけもらう）
+ *  - 個人戦とチーム対抗。チーム対抗では、チームの仲間の質問と答えも見える。先生は見守り
+ *  - 進み具合の知らせは、画面の右から左へ流す
  */
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const POLL = 2500;
+  const POLL = 2000;
   const WORDS_A = ['ふしぎな', 'しずかな', 'まよなかの', 'ひかる', 'ねむれる', 'なぞの', 'あおい', 'とおくの', 'ちいさな', 'ふるい'];
   const WORDS_B = ['うみがめ', 'とうだい', 'かいがら', 'くじら', 'いかり', 'さんご', 'ふなで', 'しんじゅ', 'ほしぞら', 'らしんばん'];
   const STAMP = { 'はい': 'yes', 'いいえ': 'no', '関係ありません': 'na', '部分的にはい': 'part', '答えられません': 'cant' };
+  const TEAM_COLORS = ['#0E7490', '#1D4ED8', '#B42318', '#C2410C', '#334155', '#BE185D'];
 
   const S = {
-    user: null, word: '', room: null, offset: 0, rid: '', chat: [], questions: 0, guesses: 0,
-    mode: 'ask', busy: false, problems: [], pick: '', poll: 0, needJoin: false, needWin: false, hideResult: false, shownCount: false, seenHints: [], hintArmed: 0
+    user: null, word: '', room: null, offset: 0, rid: '', log: [], since: 0, ev: null, feed: [],
+    pending: null, mode: 'ask', busy: false, problems: [], pick: '', createMode: 'solo', poll: 0, polling: false,
+    flags: { hideResult: false, shownCount: false, seenHints: [], cheered: false }, hintArmed: 0
   };
 
   // ------------------------------------------------------------ 共通
@@ -29,9 +32,8 @@
   function fmt(ms, tenth) {
     ms = Math.max(0, ms);
     const t = Math.floor(ms / 1000);
-    const m = Math.floor(t / 60);
     const s = String(t % 60).padStart(2, '0');
-    return tenth ? `${m}:${s}.${Math.floor((ms % 1000) / 100)}` : `${m}:${s}`;
+    return tenth ? `${Math.floor(t / 60)}:${s}.${Math.floor((ms % 1000) / 100)}` : `${Math.floor(t / 60)}:${s}`;
   }
   function levelEl(n) {
     const box = el('span', 'lv');
@@ -39,6 +41,7 @@
     for (let i = 1; i <= 4; i++) box.appendChild(el('i', i <= n ? 'on' : ''));
     return box;
   }
+  const label = (p) => p.name + (p.role === 'teacher' && p.name !== '先生' ? '（先生）' : '');
   async function api(action, data) {
     const token = window.BlockAuth && window.BlockAuth.token();
     let r;
@@ -55,6 +58,12 @@
     if (r.status === 401) { stopPoll(); window.BlockAuth.require('ログインが切れました。もう一度ログインしてね。'); }
     return d;
   }
+  // 部屋の操作：新しい記録・知らせのところから受けとる
+  function roomApi(action, data) {
+    const r = S.room;
+    const feedNeeded = r && r.isHost && r.mode === 'team';
+    return api(action, Object.assign({ word: S.word, rid: S.rid, since: S.since, evSince: S.ev == null ? (feedNeeded ? 0 : -1) : S.ev }, data || {}));
+  }
 
   // ------------------------------------------------------------ ログイン
   function onAuth(user) {
@@ -66,7 +75,7 @@
     if (user.role === 'teacher' && !S.problems.length) loadProblems();
     let w = '';
     try { w = sessionStorage.getItem('ug:word') || ''; } catch (e) { w = ''; }
-    if (w) enterRoom(w, 'join'); else toLobby();
+    if (w) enterRoom(w); else toLobby();
   }
 
   // ------------------------------------------------------------ ロビー
@@ -106,6 +115,14 @@
       box.appendChild(b);
     });
   }
+  document.querySelectorAll('.seg-b').forEach((b) => b.addEventListener('click', () => {
+    S.createMode = b.dataset.mode;
+    document.querySelectorAll('.seg-b').forEach((x) => x.classList.toggle('on', x === b));
+    $('teamCountBox').hidden = S.createMode !== 'team';
+    $('modeNote').textContent = S.createMode === 'team'
+      ? 'スタートのときに自動でチーム分け。チームで質問と答えを共有して、チームのタイムで勝負（先生は見守り）'
+      : 'ひとりずつ質問して、正解までのタイムで勝負';
+  }));
   function dice() {
     const r = (a) => a[Math.floor(Math.random() * a.length)];
     $('createWord').value = r(WORDS_A) + r(WORDS_B);
@@ -114,9 +131,9 @@
   $('createForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!$('createWord').value.trim()) dice();
-    const btn = e.submitter || $('createForm').querySelector('.primary');
+    const btn = $('createForm').querySelector('.primary');
     btn.disabled = true;
-    const d = await api('create', { word: $('createWord').value, problemId: S.pick });
+    const d = await api('create', { word: $('createWord').value, problemId: S.pick, mode: S.createMode, teams: Number($('teamCount').value), evSince: 0 });
     btn.disabled = false;
     if (!d.ok) { $('createErr').textContent = d.error; return; }
     $('createErr').textContent = '';
@@ -128,47 +145,61 @@
     e.preventDefault();
     const w = $('joinWord').value.trim();
     if (!w) { $('joinErr').textContent = 'あいことばを入れてね'; return; }
-    enterRoom(w, 'join');
+    enterRoom(w);
   });
 
   // ------------------------------------------------------------ 部屋
-  async function enterRoom(word, action) {
+  async function enterRoom(word) {
     const btn = $('joinForm').querySelector('.primary');
     btn.disabled = true;
-    const d = await api(action, { word });
+    S.rid = ''; S.ev = null;
+    const d = await api('join', { word, since: 0, evSince: -1 });
     btn.disabled = false;
     if (!d.ok) { if (d.status !== 401) toLobby(d.error); return; }
     applyRoom(d, word);
   }
-  function loadChat() {
-    S.chat = []; S.questions = 0; S.guesses = 0; S.hideResult = false; S.shownCount = false; S.seenHints = [];
-    try {
-      const raw = sessionStorage.getItem('ug:chat:' + S.rid);
-      if (raw) { const o = JSON.parse(raw); S.chat = o.chat || []; S.questions = o.questions || 0; S.guesses = o.guesses || 0; S.hideResult = !!o.hideResult; S.shownCount = !!o.shownCount; S.seenHints = o.seenHints || []; }
-    } catch (e) { /* noop */ }
+  function loadFlags() {
+    S.flags = { hideResult: false, shownCount: false, seenHints: [], cheered: false };
+    try { const raw = sessionStorage.getItem('ug:f:' + S.rid); if (raw) Object.assign(S.flags, JSON.parse(raw)); } catch (e) { /* noop */ }
   }
-  function saveChat() {
-    try { sessionStorage.setItem('ug:chat:' + S.rid, JSON.stringify({ chat: S.chat.filter((m) => !m.pending), questions: S.questions, guesses: S.guesses, hideResult: S.hideResult, shownCount: S.shownCount, seenHints: S.seenHints })); } catch (e) { /* noop */ }
-  }
+  function saveFlags() { try { sessionStorage.setItem('ug:f:' + S.rid, JSON.stringify(S.flags)); } catch (e) { /* noop */ } }
   function applyRoom(d, word) {
     if (d.now) S.offset = d.now - Date.now();
     const room = d.room;
     if (word) { S.word = word; try { sessionStorage.setItem('ug:word', word); } catch (e) { /* noop */ } }
-    if (room.rid !== S.rid) { S.rid = room.rid; loadChat(); setMode('ask'); }
+    if (room.rid !== S.rid) {
+      // 新しい問題：記録をリセット（部屋の中で問題が変わったときは、知らせも最初から）
+      const changed = !!S.rid;
+      S.rid = room.rid; S.log = []; S.since = 0; S.feed = []; S.pending = null;
+      S.ev = changed ? 0 : S.ev;
+      loadFlags(); setMode('ask');
+      if (changed) { applyLogs(d, true); }
+    }
+    applyLogs(d);
     S.room = room;
-    S.needJoin = !room.me.joined;
-    S.needWin = !room.me.done && S.chat.some((m) => m.t === 'j' && m.ok);
     $('roomTag').hidden = false;
     $('roomTag').textContent = 'あいことば：' + room.word;
     $('leaveBtn').hidden = false;
     render();
     startPoll();
   }
+  function applyLogs(d, skip) {
+    if (skip) return;
+    (d.log || []).forEach((x) => { if (!S.log.some((y) => y.id === x.id)) S.log.push(x); });
+    S.log.sort((a, b) => a.id - b.id);
+    if (S.log.length) S.since = S.log[S.log.length - 1].id;
+    const evs = d.events || [];
+    const fresh = S.ev == null ? [] : evs.filter((e) => e.id > S.ev);
+    fresh.forEach((e) => { S.feed.push(e); flow(e); });
+    S.ev = Math.max(S.ev == null ? 0 : S.ev, d.evMax || 0, ...evs.map((e) => e.id));
+  }
   function startPoll() {
     if (S.poll) return;
     S.poll = setInterval(async () => {
-      if (!S.word) return;
-      const d = await api('state', { word: S.word, claimJoin: S.needJoin, claimWin: S.needWin });
+      if (!S.word || S.polling) return;
+      S.polling = true;
+      const d = await roomApi('state');
+      S.polling = false;
       if (d.ok) applyRoom(d);
       else if (d.status === 404) toLobby('部屋が見つからなくなりました（時間が切れたかもしれません）');
     }, POLL);
@@ -184,8 +215,6 @@
     if (r.phase === 'waiting') return renderWaiting();
     renderPlay();
   }
-  // 先生は名前が「先生」のことが多いので、そのときは（先生）をつけない
-  const label = (p) => p.name + (p.role === 'teacher' && p.name !== '先生' ? '（先生）' : '');
   function chipEl(p) {
     const c = el('span', 'chip' + (p.me ? ' me' : '') + (p.role === 'teacher' ? ' teacher' : ''));
     c.appendChild(el('span', 'av', (p.name || '?').slice(0, 1)));
@@ -199,16 +228,17 @@
     $('waitWord').textContent = r.word;
     $('waitLevel').replaceWith(Object.assign(levelEl(r.problem.level), { id: 'waitLevel' }));
     $('waitTitle').textContent = '問題：' + r.problem.title;
+    $('waitMode').textContent = r.mode === 'team' ? r.teams + 'チーム対抗' : '個人戦';
     const box = $('waitPlayers');
     box.textContent = '';
     r.players.forEach((p) => box.appendChild(chipEl(p)));
     $('waitHost').hidden = !r.isHost;
     $('waitMsg').hidden = r.isHost;
-    if (r.isHost) $('waitSelect').value = '';
+    $('waitMsg').lastChild.textContent = r.mode === 'team' ? '先生の合図を待っています…（スタートのときにチームが決まります）' : '先生の合図を待っています…';
   }
   $('startBtn').addEventListener('click', async () => {
     $('startBtn').disabled = true;
-    const d = await api('start', { word: S.word });
+    const d = await roomApi('start');
     $('startBtn').disabled = false;
     if (!d.ok) { $('waitErr').textContent = d.error; return; }
     $('waitErr').textContent = '';
@@ -216,28 +246,28 @@
   });
   async function changeProblem(sel, errBox) {
     if (!sel.value) { errBox.textContent = '問題をえらんでね'; return; }
-    const d = await api('next', { word: S.word, problemId: sel.value });
+    const d = await roomApi('next', { problemId: sel.value });
     if (!d.ok) { errBox.textContent = d.error; return; }
     errBox.textContent = '';
     applyRoom(d);
   }
   $('waitChange').addEventListener('click', () => changeProblem($('waitSelect'), $('waitErr')));
   $('nextBtn').addEventListener('click', () => changeProblem($('nextSelect'), $('playErr')));
-  $('endBtn').addEventListener('click', async () => {
-    if (!confirmEnd()) return;
-    const d = await api('end', { word: S.word });
+  // 確認は画面の中で行う：1回目で文字が変わり、3秒以内にもう1回押すと実行
+  function armed(btn, text, armedText, fn) {
+    let t = 0;
+    btn.addEventListener('click', () => {
+      if (Date.now() - t < 3000) { t = 0; btn.textContent = text; fn(); return; }
+      t = Date.now();
+      btn.textContent = armedText;
+      setTimeout(() => { if (t && Date.now() - t >= 3000) { t = 0; btn.textContent = text; } }, 3100);
+    });
+  }
+  armed($('endBtn'), '終わりにして真相を見せる', 'もう一度押すと終わります', async () => {
+    const d = await roomApi('end');
     if (!d.ok) { $('playErr').textContent = d.error; return; }
     applyRoom(d);
   });
-  // 確認は画面の中で行う（ブラウザのダイアログは使わない）：1回目で文字が変わり、3秒以内にもう1回押すと終わる
-  let endArmed = 0;
-  function confirmEnd() {
-    if (Date.now() - endArmed < 3000) { endArmed = 0; $('endBtn').textContent = '終わりにして真相を見せる'; return true; }
-    endArmed = Date.now();
-    $('endBtn').textContent = 'もう一度押すと終わります';
-    setTimeout(() => { if (endArmed && Date.now() - endArmed >= 3000) { endArmed = 0; $('endBtn').textContent = '終わりにして真相を見せる'; } }, 3100);
-    return false;
-  }
 
   function renderPlay() {
     const r = S.room;
@@ -248,6 +278,7 @@
     $('hostBox').hidden = !r.isHost;
     $('endBtn').hidden = r.phase !== 'playing';
     $('nextBox').hidden = r.phase !== 'ended';
+    renderTeamBand();
     renderRank();
     renderHints();
     renderHostHints();
@@ -256,27 +287,56 @@
     updateComposer();
     tick();
   }
+  function myTeamEntry() {
+    const r = S.room;
+    return r.mode === 'team' ? r.ranking.find((x) => x.me) : null;
+  }
+  function renderTeamBand() {
+    const r = S.room;
+    const t = myTeamEntry();
+    const band = $('teamBand');
+    band.hidden = !(r.mode === 'team');
+    band.textContent = '';
+    if (r.mode !== 'team') return;
+    if (r.me.observer) { band.style.background = 'var(--ink)'; band.appendChild(el('span', '', '見守り中（' + r.teams + 'チーム対抗）')); return; }
+    if (!t) { band.style.background = 'var(--muted)'; band.appendChild(el('span', '', 'チーム分けを待っています…')); return; }
+    band.style.background = t.color;
+    band.appendChild(el('span', '', t.name));
+    band.appendChild(el('small', '', t.members.map((m) => m.name).join('・')));
+  }
   function renderRank() {
     const r = S.room;
     const ol = $('rank');
     ol.textContent = '';
-    r.players.forEach((p) => {
-      const li = el('li', (p.me ? 'me ' : '') + (p.rank ? 'r' + p.rank : ''));
+    r.ranking.forEach((p) => {
+      const li = el('li', (p.me ? 'me ' : '') + (p.rank ? 'r' + p.rank + ' done' : ''));
       li.appendChild(el('span', 'no', p.rank ? String(p.rank) : '–'));
-      li.appendChild(el('span', 'nm', label(p)));
+      const nm = el('span', 'nm');
+      if (r.mode === 'team') { const dot = el('span', 'tdot'); dot.style.background = p.color; nm.appendChild(dot); nm.appendChild(document.createTextNode(p.name)); } else nm.textContent = label(p);
+      li.appendChild(nm);
       if (p.done) {
         const tm = el('span', 'tm', fmt(p.done.time, true));
         tm.appendChild(el('small', '', '質問' + p.done.questions + '回' + (p.done.hints ? ' ・ヒント' + p.done.hints : '')));
         li.appendChild(tm);
-      } else li.appendChild(el('span', 'thinking', r.phase === 'ended' ? '–' : '考え中…'));
+      } else li.appendChild(el('span', 'qn', '質問' + p.questions + '回'));
+      if (r.mode === 'team') li.appendChild(el('span', 'mem', p.members.map((m) => m.name).join('・') || '（まだだれもいません）'));
+      const bar = el('div', 'pbar');
+      const track = el('div', 'track');
+      const fill = el('div', 'fill');
+      fill.style.width = p.progress + '%';
+      track.appendChild(fill);
+      bar.appendChild(track);
+      bar.appendChild(el('span', 'pct', p.progress + '%'));
+      li.appendChild(bar);
       ol.appendChild(li);
     });
   }
+
   // ------------------------------------------------------------ ヒント
   function renderHints() {
     const r = S.room;
     const hints = (r.hints || []).slice().sort((a, b) => a.level - b.level);
-    $('hintCard').hidden = !hints.length;
+    $('hintCard').hidden = !hints.length || r.me.observer;
     const ol = $('hintList');
     ol.textContent = '';
     hints.forEach((h) => {
@@ -285,10 +345,10 @@
       li.appendChild(el('span', '', h.text));
       ol.appendChild(li);
     });
-    const fresh = hints.filter((h) => !S.seenHints.includes(h.level));
+    const fresh = hints.filter((h) => !S.flags.seenHints.includes(h.level));
     if (!fresh.length) return;
-    S.seenHints = S.seenHints.concat(fresh.map((h) => h.level));
-    saveChat();
+    S.flags.seenHints = S.flags.seenHints.concat(fresh.map((h) => h.level));
+    saveFlags();
     if (r.isHost || r.phase !== 'playing') return;
     const card = $('hintCard');
     card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
@@ -303,7 +363,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
   }
-  // 先生：送る前のヒントを見て、えらんで送る（まちがい防止に、もう一度押すと送る）
+  // 先生：中身は見ずに、番号をえらんで送る（まちがい防止に、もう一度押すと送る）
   function renderHostHints() {
     const r = S.room;
     const list = r.hostHints || [];
@@ -313,14 +373,13 @@
     list.forEach((h) => {
       const row = el('div', 'hs-row' + (h.sent ? ' sent' : ''));
       const top = el('div', 'hs-top');
-      top.appendChild(el('span', 'hl l' + h.level, 'ヒント' + h.level));
+      top.appendChild(el('span', 'hl l' + h.level, 'ヒント' + h.level + (h.level === 1 ? '（やさしい）' : h.level === 3 ? '（答えに近い）' : '')));
       const btn = el('button', h.sent ? 'ghost' : 'primary' + (S.hintArmed === h.level ? ' armed' : ''), h.sent ? '送信済み' : S.hintArmed === h.level ? 'もう一度押して送る' : '送る');
       btn.type = 'button';
       btn.disabled = h.sent;
       btn.addEventListener('click', () => sendHint(h.level));
       top.appendChild(btn);
       row.appendChild(top);
-      row.appendChild(el('p', '', h.text));
       box.appendChild(row);
     });
   }
@@ -335,75 +394,120 @@
     }
     S.hintArmed = 0;
     clearTimeout(armTimer);
-    const d = await api('hint', { word: S.word, level });
+    const d = await roomApi('hint', { level });
     if (!d.ok) { $('playErr').textContent = d.error; renderHostHints(); return; }
     applyRoom(d);
   }
 
+  // ------------------------------------------------------------ 流れる知らせ
+  const lanes = [];
+  function flow(e) {
+    const box = $('danmaku');
+    const span = el('span', 'dm ' + (e.kind || ''), e.text);
+    const n = 6;
+    const t = Date.now();
+    let lane = 0;
+    for (let i = 0; i < n; i++) { if ((lanes[i] || 0) < (lanes[lane] || 0)) lane = i; if (!lanes[i]) { lane = i; break; } }
+    lanes[lane] = t + 3500;
+    span.style.top = (96 + lane * 62) + 'px';
+    span.addEventListener('animationend', () => span.remove());
+    box.appendChild(span);
+    if (e.kind === 'win' && S.room && S.room.phase === 'playing') confetti(30);
+  }
+
+  // ------------------------------------------------------------ 記録
   function renderLog() {
+    const r = S.room;
     const log = $('log');
     log.textContent = '';
-    if (!S.chat.length) {
+    if (r.me.observer) {
+      // 見守りの先生：知らせの一覧
+      const f = el('div', 'feed');
+      if (!S.feed.length) { const e = el('div', 'log-empty'); e.appendChild(el('p', '', '見守り中')); e.appendChild(el('span', '', 'チームの進み具合の知らせが、ここにたまります')); log.appendChild(e); }
+      S.feed.forEach((e) => {
+        const it = el('div', 'fi ' + e.kind);
+        it.appendChild(el('small', '', r.startAt ? fmt(e.at - r.startAt) : ''));
+        it.appendChild(document.createTextNode(e.text));
+        f.appendChild(it);
+      });
+      log.appendChild(f);
+      log.scrollTop = log.scrollHeight;
+      return;
+    }
+    if (!S.log.length && !S.pending) {
       const e = el('div', 'log-empty');
-      e.appendChild(el('p', '', 'まずは質問してみよう'));
+      e.appendChild(el('p', '', r.mode === 'team' ? 'チームで質問しよう' : 'まずは質問してみよう'));
       e.appendChild(el('span', '', '例：「男は大人ですか？」「それは夜の出来事ですか？」'));
       log.appendChild(e);
     }
-    S.chat.forEach((m) => log.appendChild(msgEl(m)));
-    if (S.room && S.room.truth && S.hideResult) {
+    let qn = 0;
+    let gn = 0;
+    S.log.forEach((m) => {
+      if (m.kind === 'q') { qn++; log.appendChild(qEl(m, 'Q' + qn)); log.appendChild(aEl(m)); }
+      else { gn++; log.appendChild(qEl(m, '回答' + gn)); log.appendChild(jEl(m)); }
+    });
+    if (S.pending) {
+      log.appendChild(qEl(Object.assign({ mine: true, name: '' }, S.pending), S.pending.kind === 'q' ? 'Q' + (qn + 1) : '回答' + (gn + 1)));
+      const w = el('div', 'msg a wait');
+      const row = el('div', 'row');
+      const ty = el('span', 'typing'); ty.appendChild(el('i')); ty.appendChild(el('i')); ty.appendChild(el('i'));
+      row.appendChild(ty);
+      row.appendChild(el('span', '', S.pending.kind === 'g' ? '判定中…' : '考え中…'));
+      w.appendChild(row);
+      log.appendChild(w);
+    }
+    if (r.truth && S.flags.hideResult) {
       const t = el('div', 'truth');
       t.appendChild(el('h3', '', '真相'));
-      t.appendChild(el('p', '', S.room.truth));
+      t.appendChild(el('p', '', r.truth));
       log.appendChild(t);
     }
     log.scrollTop = log.scrollHeight;
   }
-  function msgEl(m) {
-    if (m.t === 'q' || m.t === 'g') {
-      const w = el('div', 'msg q' + (m.t === 'g' ? ' guess' : ''));
-      w.appendChild(el('div', 'bubble', (m.t === 'g' ? '答え：' : '') + m.text));
-      w.appendChild(el('div', 'meta', (m.t === 'g' ? '回答' : 'Q') + m.n + ' ・ ' + fmt(m.at)));
-      return w;
-    }
-    const w = el('div', 'msg a' + (m.pending ? ' wait' : ''));
+  function qEl(m, tag) {
+    const team = S.room.mode === 'team';
+    const w = el('div', 'msg q' + (m.kind === 'g' ? ' guess' : '') + (!m.mine ? ' mate' : ''));
+    if (team && !m.mine) w.appendChild(el('div', 'who-name', m.name));
+    w.appendChild(el('div', 'bubble', (m.kind === 'g' ? '答え：' : '') + m.text));
+    const at = S.room.startAt ? fmt((m.at || now()) - S.room.startAt) : '';
+    w.appendChild(el('div', 'meta', tag + ' ・ ' + at));
+    return w;
+  }
+  function aEl(m) {
+    const w = el('div', 'msg a');
     const row = el('div', 'row');
-    if (m.pending) {
-      const ty = el('span', 'typing'); ty.appendChild(el('i')); ty.appendChild(el('i')); ty.appendChild(el('i'));
-      row.appendChild(ty);
-      row.appendChild(el('span', '', m.t === 'j' ? '判定中…' : '考え中…'));
-      w.appendChild(row);
-      return w;
-    }
-    if (m.t === 'j') {
-      w.appendChild(el('div', 'judge ' + (m.ok ? 'ok' : 'ng'), (m.ok ? '正解！ ' : 'ざんねん… ') + (m.text || '')));
-      return w;
-    }
-    if (m.t === 'e') { w.appendChild(el('div', 'judge ng', m.text)); return w; }
     row.appendChild(el('span', 'stamp ' + (STAMP[m.answer] || 'cant'), m.answer));
     if (m.important) row.appendChild(el('span', 'badge-key', '重要'));
     w.appendChild(row);
     if (m.comment) w.appendChild(el('div', 'cm', m.comment));
     return w;
   }
+  function jEl(m) {
+    const w = el('div', 'msg a');
+    w.appendChild(el('div', 'judge ' + (m.ok ? 'ok' : 'ng'), (m.ok ? '正解！ ' : 'ざんねん… ') + (m.comment || '')));
+    return w;
+  }
   function renderResult() {
     const r = S.room;
     const me = r.me.done;
-    const showIt = !!r.truth && !S.hideResult;
+    const showIt = !!r.truth && !S.flags.hideResult;
     $('result').hidden = !showIt;
     if (!showIt) return;
     if (me) {
-      const mine = r.players.find((p) => p.me);
-      $('resEyebrow').textContent = '正解！';
+      const mine = r.ranking.find((p) => p.me);
+      const team = r.mode === 'team' && mine;
+      $('resEyebrow').textContent = team ? mine.name + ' 正解！' : '正解！';
       $('resTime').textContent = fmt(me.time, true);
-      $('resSub').textContent = (mine && mine.rank ? '第' + mine.rank + '位' : '') + ' ・ 質問' + me.questions + '回 ・ 回答' + me.guesses + '回';
+      $('resSub').textContent = [mine && mine.rank ? '第' + mine.rank + '位' : '', '質問' + me.questions + '回', '回答' + me.guesses + '回', me.hints ? 'ヒント' + me.hints + 'こ' : '', team && me.by ? '答えた人：' + me.by : ''].filter(Boolean).join(' ・ ');
+      if (!S.flags.cheered) { S.flags.cheered = true; saveFlags(); confetti(90); }
     } else {
       $('resEyebrow').textContent = '終了';
-      $('resTime').textContent = '時間切れ';
+      $('resTime').textContent = r.me.observer ? '結果発表' : '時間切れ';
       $('resSub').textContent = '真相はこちら';
     }
     $('resTruth').textContent = r.truth;
   }
-  $('resLog').addEventListener('click', () => { S.hideResult = true; saveChat(); renderPlay(); });
+  $('resLog').addEventListener('click', () => { S.flags.hideResult = true; saveFlags(); renderPlay(); });
 
   // ------------------------------------------------------------ タイマー・カウントダウン
   function tick() {
@@ -417,22 +521,24 @@
       if ($('countN').textContent !== n) { const c = $('countN'); c.textContent = n; c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; }
       $('pStory').style.visibility = 'hidden';
     } else $('pStory').style.visibility = '';
-    if (!counting && r.phase === 'playing' && !S.shownCount) { S.shownCount = true; saveChat(); updateComposer(); setTimeout(() => $('input').focus(), 30); }
-    let t = 0;
+    if (!counting && r.phase === 'playing' && !S.flags.shownCount) { S.flags.shownCount = true; saveFlags(); updateComposer(); setTimeout(() => $('input').focus(), 30); }
+    let t;
     if (r.me.done) t = r.me.done.time;
     else if (r.phase === 'ended') t = (r.endedAt || now()) - r.startAt;
     else t = now() - r.startAt;
     $('timer').textContent = fmt(t);
     $('timer').classList.toggle('done', !!r.me.done);
-    $('statQ').textContent = r.me.done ? r.me.done.questions : S.questions;
-    $('statG').textContent = r.me.done ? r.me.done.guesses : S.guesses;
+    const mine = r.ranking.find((p) => p.me);
+    $('statQ').textContent = r.me.done ? r.me.done.questions : mine ? mine.questions : 0;
+    $('statG').textContent = r.me.done ? r.me.done.guesses : S.log.filter((x) => x.kind === 'g').length;
   }
   setInterval(tick, 200);
 
   // ------------------------------------------------------------ 質問・回答
   function canPlay() {
     const r = S.room;
-    return r && r.phase === 'playing' && now() >= r.startAt && !r.me.done;
+    if (!r || r.phase !== 'playing' || now() < r.startAt || r.me.done || r.me.observer) return false;
+    return r.mode !== 'team' || r.me.team != null;
   }
   function updateComposer() {
     const ok = canPlay();
@@ -440,6 +546,8 @@
     $('sendBtn').disabled = !ok || S.busy;
     $('tabAsk').disabled = !ok;
     $('tabGuess').disabled = !ok;
+    $('composer').hidden = !!(S.room && S.room.me.observer);
+    document.querySelector('.tabs').hidden = !!(S.room && S.room.me.observer);
   }
   function setMode(m) {
     S.mode = m;
@@ -450,7 +558,7 @@
     inp.maxLength = m === 'ask' ? 120 : 400;
     inp.placeholder = m === 'ask' ? 'はい・いいえで答えられる質問を書いてね（Enterで送る）' : '真相を文章で書いてね。なぜそうなったのかまで（Enterで送る・Shift+Enterで改行）';
     $('sendBtn').textContent = m === 'ask' ? '質問する' : '答えを出す';
-    inp.focus();
+    if (!inp.disabled) inp.focus();
   }
   $('tabAsk').addEventListener('click', () => setMode('ask'));
   $('tabGuess').addEventListener('click', () => setMode('guess'));
@@ -466,57 +574,36 @@
     const text = inp.value.trim();
     if (!text) { $('playErr').textContent = S.mode === 'ask' ? '質問を書いてね' : '答えを書いてね'; return; }
     if (S.mode === 'guess' && text.length < 5) { $('playErr').textContent = 'なぜそうなったのか、文章で書いてね'; return; }
-    const at = now() - S.room.startAt;
-    S.busy = true; updateComposer();
-    inp.value = ''; grow();
     const mode = S.mode;
-    const n = mode === 'ask' ? S.questions + 1 : S.guesses + 1;
-    S.chat.push({ t: mode === 'ask' ? 'q' : 'g', text, n, at });
-    const wait = { t: mode === 'ask' ? 'a' : 'j', pending: true };
-    S.chat.push(wait);
-    renderLog();
-    let d;
-    if (mode === 'ask') {
-      const history = [];
-      for (let i = 0; i < S.chat.length - 1; i++) if (S.chat[i].t === 'q' && S.chat[i + 1] && S.chat[i + 1].t === 'a' && !S.chat[i + 1].pending) history.push({ q: S.chat[i].text, a: S.chat[i + 1].answer });
-      d = await api('ask', { word: S.word, rid: S.rid, question: text, history });
-    } else {
-      d = await api('guess', { word: S.word, rid: S.rid, guess: text, questions: S.questions, guesses: n });
-    }
-    S.chat.splice(S.chat.indexOf(wait), 1);
+    S.busy = true;
+    S.pending = { kind: mode === 'ask' ? 'q' : 'g', text, at: now() };
+    inp.value = ''; grow();
+    updateComposer(); renderLog();
+    const d = await roomApi(mode, mode === 'ask' ? { question: text } : { guess: text });
     S.busy = false;
+    S.pending = null;
     if (!d.ok) {
-      S.chat.pop();
       inp.value = text; grow();
       $('playErr').textContent = d.error || '送れませんでした';
       renderLog(); updateComposer();
       return;
     }
-    if (mode === 'ask') {
-      S.questions = n;
-      S.chat.push({ t: 'a', answer: d.answer, important: d.important, comment: d.comment });
-    } else {
-      S.guesses = n;
-      S.chat.push({ t: 'j', ok: d.correct, text: d.feedback });
-    }
-    saveChat();
-    if (d.correct && d.room) { confetti(); applyRoom(d); return; }
-    renderLog(); updateComposer(); tick();
-    inp.focus();
+    applyRoom(d);
+    if (!inp.disabled) inp.focus();
   });
 
-  function confetti() {
+  function confetti(count) {
     const box = $('confetti');
     const colors = ['#0F5C63', '#B7862C', '#15803D', '#0D1B2A', '#0E7490', '#B42318'];
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < count; i++) {
       const c = el('i');
       c.style.left = Math.random() * 100 + 'vw';
       c.style.background = colors[i % colors.length];
       c.style.animationDelay = Math.random() * 0.6 + 's';
       c.style.animationDuration = 2 + Math.random() * 1.6 + 's';
       box.appendChild(c);
+      setTimeout(() => c.remove(), 4500);
     }
-    setTimeout(() => { box.textContent = ''; }, 4500);
   }
 
   // ------------------------------------------------------------ はじめ

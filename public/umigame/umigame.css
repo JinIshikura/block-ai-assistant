@@ -223,3 +223,46 @@ h1,h2,h3{margin:0}
   .play .right{grid-column:1 / -1;flex-direction:row;align-items:flex-start}
   .play .right > .card{flex:1}
 }
+
+/* あそびかた */
+.mode-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.mode-label{font-size:13px;color:var(--ink2);font-weight:700}
+.seg{display:inline-flex;border:1.5px solid var(--line);border-radius:12px;padding:3px;background:#FBFAF7}
+.seg-b{border:none;background:none;border-radius:9px;min-height:38px;padding:0 18px;font-weight:700;color:var(--muted);cursor:pointer}
+.seg-b.on{background:var(--ink);color:#fff}
+.team-count{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);font-weight:700}
+.team-count select{min-height:40px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;background:#fff}
+.mode-note{font-size:13px;color:var(--ink2)}
+.mode-pill{font-size:13px;background:var(--sea-l);color:var(--sea-d);border-radius:999px;padding:2px 12px}
+
+/* チーム */
+.team-band{display:flex;align-items:center;gap:10px;padding:8px 20px;font-size:14px;font-weight:700;color:#fff}
+.team-band small{font-weight:500;opacity:.9}
+.q.mate .bubble{background:var(--sea-l);color:var(--ink);border:1px solid #BFDCDA}
+.who-name{font-size:12px;color:var(--muted);margin-bottom:2px;font-weight:700}
+.feed{display:flex;flex-direction:column;gap:8px}
+.feed .fi{border-left:3px solid var(--sea);background:#fff;padding:8px 14px;font-size:15px}
+.feed .fi.win{border-color:var(--gold)}
+.feed .fi small{color:var(--muted);margin-right:8px;font-family:var(--mono)}
+
+/* ランキング（進み具合） */
+.rank li{grid-template-columns:34px minmax(0,1fr) auto;row-gap:4px}
+.rank .pbar{grid-column:2 / 4;display:flex;align-items:center;gap:8px}
+.rank .pbar .track{flex:1;height:8px;border-radius:999px;background:#ECE8DE;overflow:hidden}
+.rank .pbar .fill{height:100%;border-radius:999px;background:var(--sea);transition:width .6s ease}
+.rank li.done .pbar .fill{background:var(--gold)}
+.rank .pbar .pct{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--ink2);min-width:38px;text-align:right}
+.rank .tdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:0}
+.rank .mem{grid-column:2 / 4;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:-4px}
+.rank .qn{font-size:12px;color:var(--muted)}
+
+/* 流れる知らせ */
+.danmaku{position:fixed;inset:0;pointer-events:none;z-index:25;overflow:hidden}
+.dm{position:absolute;left:0;white-space:nowrap;font-family:var(--sans);font-weight:700;font-size:32px;letter-spacing:.02em;
+  color:var(--ink);-webkit-text-stroke:6px #fff;paint-order:stroke fill;text-shadow:0 2px 10px rgba(13,27,42,.18);
+  animation:dm 9s linear forwards;will-change:transform}
+.dm.win{color:#9A6B13;font-size:38px}
+.dm.imp,.dm.first{color:var(--sea-d)}
+.dm.hint{color:#A15C07}
+.dm.half,.dm.near{color:#1E3A8A}
+@keyframes dm{from{transform:translateX(100vw)}to{transform:translateX(-100%)}}
