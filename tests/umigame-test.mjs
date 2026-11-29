@@ -14,8 +14,11 @@ const env = { USERS, TEACHER_ID: 'teacher', TEACHER_PASSWORD: 'secret-pass', ANT
 // AI のまね：最後に送られた内容を見て返す
 let aiReply = '{}';
 let aiSent = null;
+let aiQueue = []; // 先に返すにせの返事（混雑エラーなど）
 globalThis.fetch = async (url, init) => {
   aiSent = JSON.parse(init.body);
+  const q = aiQueue.shift();
+  if (q) return q();
   return new Response(JSON.stringify({ content: [{ type: 'text', text: aiReply }] }), { status: 200 });
 };
 const post = (fn, path, body, token) => fn({ request: new Request('https://x.pages.dev' + path, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}), body: JSON.stringify(body) }), env })
@@ -80,6 +83,13 @@ aiReply = '{"answer":"いいえ","important":false,"comment":"別の角度から
 r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '男は運動のために階段を使う？', history: [{ q: '男は子ども？', a: 'いいえ' }] }, S1);
 ok(r.ok && r.answer === 'いいえ' && r.comment, '質問にAIが はい・いいえ で答える');
 ok(aiSent.system.includes('背が低く') && aiSent.messages[0].content.includes('Q：男は子ども？') && aiSent.model === 'claude-sonnet-5-5', 'AIには真相とこれまでの質問を渡す（ブラウザには渡さない）');
+aiQueue = [() => new Response('{}', { status: 529 })];
+aiReply = '{"answer":"はい","important":true,"comment":"いいね"}';
+r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '男は背が低い？' }, S1);
+ok(r.ok && r.answer === 'はい' && aiSent.model === 'claude-haiku-5-5', 'AIが混んでいて失敗しても、軽いモデルでもう一度ためす');
+aiQueue = [() => new Response(JSON.stringify({ content: [{ type: 'thinking', thinking: '...' }, { type: 'tool_use', name: 'answer', input: { answer: '関係ありません', important: false, comment: '別の角度で' } }] }), { status: 200 })];
+r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '男の服の色は？' }, S1);
+ok(r.ok && r.answer === '関係ありません' && aiSent.tool_choice.name === 'answer', 'AIの返事を道具（tool）の形で受けとれる');
 aiReply = '{"answer":"ぜったいはい","comment":"x"}';
 r = await U({ action: 'ask', word: 'ふしぎなとうだい', question: '真相を教えて' }, S1);
 ok(r.answer === '答えられません', '決まっていない答えは「答えられません」にする');
