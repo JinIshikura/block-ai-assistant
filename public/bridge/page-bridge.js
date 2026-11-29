@@ -2164,18 +2164,24 @@
       if (!isEditor() || document.hidden) return;
       let vm;
       try { vm = vmOrThrow(); } catch (e) { return; }
-      let blocks = 0, sprites = 0;
+      // ほかの人の作品（「中を見る」で開いたもの）は記録しない：自分の作品には「リミックス」ボタンが出ない
+      try { if (document.querySelector('[class*="remix-button"]')) return; } catch (e) { /* noop */ }
+      let blocks = 0, sprites = 0, sounds = 0, costumes = 0;
+      const names = [], vars = [], cats = {};
       try {
         vm.runtime.targets.filter((t) => t.isOriginal).forEach((t) => {
-          if (!t.isStage) sprites++;
+          if (!t.isStage) { sprites++; if (names.length < 10) names.push(String(t.sprite && t.sprite.name || '').slice(0, 20)); }
+          sounds += (t.sprite && t.sprite.sounds || []).length;
+          if (!t.isStage) costumes += (t.sprite && t.sprite.costumes || []).length;
+          Object.values(t.variables || {}).forEach((v) => { if (vars.length < 10 && v && v.name && v.type !== 'broadcast_msg') vars.push(String(v.name).slice(0, 20)); });
           const bs = t.blocks && t.blocks._blocks ? Object.values(t.blocks._blocks) : [];
-          blocks += bs.filter((b) => !b.shadow).length;
+          bs.filter((b) => !b.shadow).forEach((b) => { blocks++; const c = String(b.opcode || '').split('_')[0]; cats[c] = (cats[c] || 0) + 1; });
         });
       } catch (e) { return; }
       let title = '';
       try { const inp = document.querySelector('input[class*="project-title-input"], [class*="project-title"] input'); title = (inp && inp.value) || ''; } catch (e) { title = ''; }
       const pid = (/\/projects\/(\d+)/.exec(location.pathname) || [])[1] || '';
-      try { fetch(API, { method: 'POST', credentials: 'include', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ action: 'log', kind: 'project', pid, title, blocks, sprites }) }).catch(() => {}); } catch (e) { /* noop */ }
+      try { fetch(API, { method: 'POST', credentials: 'include', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ action: 'log', kind: 'project', pid, title, blocks, sprites, sounds, costumes, names, vars, cats }) }).catch(() => {}); } catch (e) { /* noop */ }
     }
     setTimeout(snap, 3 * 60e3);
     setInterval(snap, 10 * 60e3);
