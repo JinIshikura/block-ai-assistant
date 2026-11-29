@@ -2967,6 +2967,7 @@
     if (d.kind === 'open') {
       // 学習モードは、普段の画面とは別の画面で開く
       if (d.view === 'learn') { if (window.BlockLearn) window.BlockLearn.open(); return; }
+      if (d.view === 'update') { showUpdate(); return; }
       if (d.view === 'ai' && view === 'code') setView('both');
       if (d.view === 'code' && view === 'ai') setView('both');
       if (!open) setOpen(true); else checkProjectChange();
@@ -2974,5 +2975,31 @@
       checkProjectChange();
     }
   });
+  // ---------------------------------------------------------------
+  // 拡張機能を新しくする（古い拡張機能のときだけ、Scratchの上のバーにお知らせのボタンが出る）
+  // ---------------------------------------------------------------
+  let updBox = null;
+  async function showUpdate() {
+    let latest = '';
+    try { latest = (await fetch('/config.json', { cache: 'no-store' }).then((r) => r.json())).latestExtension || ''; } catch (e) { latest = ''; }
+    if (updBox) updBox.remove();
+    updBox = document.createElement('div');
+    updBox.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px;font:15px/1.7 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;color:#1F2328;';
+    updBox.innerHTML = '<div style="background:#fff;border-radius:16px;padding:24px 28px;max-width:520px;width:100%;display:flex;flex-direction:column;gap:12px">'
+      + '<h2 style="margin:0;font-size:21px;color:#4B23A3">新しい拡張機能があります</h2>'
+      + '<p style="margin:0" class="uv"></p>'
+      + '<p style="margin:0">最新版に切りかえますか？「ダウンロードする」を押すと、拡張機能のファイル（ZIP）がダウンロードされます。</p>'
+      + '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="udl" href="/download/block-ai-extension.zip" download="block-ai-extension.zip" style="flex:1;text-align:center;text-decoration:none;background:#7C4FD0;color:#fff;font-weight:700;border-radius:10px;padding:12px 16px">ダウンロードする</a>'
+      + '<button class="ulater" type="button" style="font:inherit;border:1.5px solid #C5CCD6;background:#fff;border-radius:10px;padding:10px 16px;cursor:pointer">あとで</button></div>'
+      + '<ol class="usteps" hidden style="margin:0;padding-left:1.4em;background:#F6F7F9;border-radius:10px;padding:12px 12px 12px 2em">'
+      + '<li>ダウンロードしたZIPを開いて（展開して）、中のファイルを、いま使っている拡張機能のフォルダに上書きする</li>'
+      + '<li>アドレスバーに <b>chrome://extensions</b> と入れて開き、「ブロックAIアシスタント」の 🔄（再読み込み）を押す</li>'
+      + '<li>Scratchのページを読みこみ直す（作品は先に保存してね）</li></ol>'
+      + '</div>';
+    updBox.querySelector('.uv').textContent = 'いまの拡張機能：' + ((HOST && HOST.info.ext) || '古い版') + (latest ? '　→　最新版：' + latest : '');
+    updBox.querySelector('.udl').addEventListener('click', () => { updBox.querySelector('.usteps').hidden = false; updBox.querySelector('.ulater').textContent = 'とじる'; });
+    updBox.querySelector('.ulater').addEventListener('click', () => { updBox.remove(); updBox = null; HOST.post({ kind: 'close' }); });
+    document.body.appendChild(updBox);
+  }
   HOST.post({ kind: 'ready' });
 })();

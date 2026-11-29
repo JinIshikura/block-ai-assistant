@@ -30,3 +30,7 @@
 /lock/*
   Cache-Control: no-cache
   Content-Security-Policy: frame-ancestors https://scratch.mit.edu
+
+/download/*
+  Cache-Control: no-cache
+  Content-Disposition: attachment; filename="block-ai-extension.zip"

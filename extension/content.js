@@ -37,6 +37,12 @@
   // 上のバーのボタン
   // ---------------------------------------------------------------
   const BTN_CSS = 'margin:0 4px;height:32px;padding:0 10px;border:none;border-radius:8px;background:#fff;color:#5A2FB0;font-weight:700;font-size:13px;cursor:pointer;align-self:center;font-family:inherit;white-space:nowrap;flex-shrink:0;';
+  // バージョンをくらべる（'0.15.0' < '0.16.0'）
+  function verLess(a, b) {
+    const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
+    for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); }
+    return false;
+  }
   function removeButtons() { document.querySelectorAll('.block-ai-menu-btn').forEach((b) => b.remove()); }
   function decorateMenu() {
     const m = config.menu || FALLBACK.menu;
@@ -53,12 +59,14 @@
     const learn = Object.assign({}, FALLBACK.learn, config.learn || {});
     let defs = LEARN_TAB ? (learn.tabButtons || []) : (m.buttons || []).slice();
     if (!LEARN_TAB && /^\d+$/.test(String(learn.baseProject || ''))) defs.push({ label: learn.label || '学習', openLearn: true });
+    // onlyBelow：このバージョンより古い拡張機能のときだけ出すボタン（「新しい拡張機能」のお知らせなど）
+    defs = defs.filter((def) => !def.onlyBelow || !EXT_VERSION || verLess(EXT_VERSION, def.onlyBelow));
     defs.forEach((def) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'block-ai-menu-btn';
       b.textContent = String(def.label || 'AI');
-      b.style.cssText = BTN_CSS;
+      b.style.cssText = BTN_CSS + (def.style === 'notice' ? 'background:#FFBF00;color:#3D2A00;' : '');
       b.addEventListener('click', () => (def.openLearn ? openLearnTab() : openApp(String(def.view || 'ai'))));
       bar.appendChild(b);
     });

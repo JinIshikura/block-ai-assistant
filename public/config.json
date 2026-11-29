@@ -20,6 +20,12 @@
       {
         "label": "コードで見る",
         "view": "code"
+      },
+      {
+        "label": "⬆ 新しい拡張機能があります",
+        "view": "update",
+        "onlyBelow": "0.16.0",
+        "style": "notice"
       }
     ]
   },
@@ -33,5 +39,6 @@
         "view": "learn"
       }
     ]
-  }
+  },
+  "latestExtension": "0.16.0"
 }
