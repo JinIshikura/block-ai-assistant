@@ -42,7 +42,7 @@
     <div class="done" hidden>
       <ol>
         <li>1分ほど待つと、拡張機能が自動で切りかわります（0.17 より古い拡張機能は自動で切りかわりません）。</li>
-        <li>切りかわらないときは、アドレスバーに <code>chrome://extensions</code> と入れて開き、「ブロックAIアシスタント」の 🔄（再読み込み）を押してください。 <button class="sub copy" type="button" style="min-height:0;padding:4px 10px;font-size:14px">chrome://extensions をコピー</button></li>
+        <li>切りかわらないときは、アドレスバーに <code class="extu">chrome://extensions</code> と入れて開き、「ブロックAIアシスタント」の 🔄（再読み込み）を押してください。 <button class="sub copy" type="button" style="min-height:0;padding:4px 10px;font-size:14px">コピー</button></li>
         <li>Scratchのページを読みこみ直します（作品は先に保存してね）。</li>
       </ol>
     </div>
@@ -53,6 +53,9 @@
 (function () {
   'use strict';
   const NAME = 'ブロックAIアシスタント';
+  // Edge のときは edge://extensions を案内する
+  const EXT_URL = /\bEdg\//.test(navigator.userAgent) ? 'edge://extensions' : 'chrome://extensions';
+  document.querySelector('.extu').textContent = EXT_URL;
   const $ = (s) => document.querySelector(s);
   const out = $('.out');
   const say = (t, kind) => { out.className = 'msg ' + (kind || 'info') + ' out'; out.textContent = t; };
@@ -98,7 +101,7 @@
 
   if (!window.showDirectoryPicker) {
     $('.go').hidden = true;
-    say('このブラウザでは、フォルダへの書きこみが使えません。下の「ZIPでダウンロード」を使ってください（Chromeのパソコン版なら使えます）。', 'ng');
+    say('このブラウザでは、フォルダへの書きこみが使えません。下の「ZIPでダウンロード」を使ってください（パソコンのChromeかEdgeなら使えます）。', 'ng');
   }
 
   $('.go').addEventListener('click', async () => {
@@ -146,7 +149,7 @@
       btn.disabled = false;
     }
   });
-  $('.copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText('chrome://extensions'); $('.copy').textContent = 'コピーしました'; } catch (e) { /* noop */ } });
+  $('.copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(EXT_URL); $('.copy').textContent = 'コピーしました'; } catch (e) { /* noop */ } });
 })();
 </script>
 </body>
