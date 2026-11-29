@@ -189,6 +189,7 @@
     if (!d.ok) return;
     students = d.students;
     render();
+    fillMonStudents();
   }
   function render() {
     const tb = $('.list');
@@ -271,8 +272,14 @@
     f.elements.day.value = String(d.config.day); f.elements.start.value = d.config.start; f.elements.end.value = d.config.end;
     f.elements.awaySec.value = d.config.awaySec; f.elements.enabled.checked = d.config.enabled !== false;
     msg(mmsg, d.active ? 'ok' : 'ok', (d.active ? 'いまは記録する時間です。' : 'いまは記録する時間ではありません。') + (d.shots ? '' : '（記録の保存先 D1 がまだ設定されていないので、記録は保存されません）'));
+    fillMonStudents();
+  }
+  // 見守りの「生徒」の選択肢（生徒一覧を読みこんだあとにも作りなおす）
+  function fillMonStudents() {
     const sel = $('.mstu');
-    sel.innerHTML = students.map((x) => '<option value="' + x.id + '">' + x.name.replace(/[<>&]/g, '') + '（' + x.id + '）</option>').join('');
+    const cur = sel.value;
+    sel.innerHTML = students.length ? students.map((x) => '<option value="' + x.id + '">' + String(x.name || '').replace(/[<>&"]/g, '') + '（' + x.id + '）' + (x.sim ? '・シミュレーション用' : '') + '</option>').join('') : '<option value="">（生徒がいません）</option>';
+    if (cur && students.some((x) => x.id === cur)) sel.value = cur;
     loadDays();
   }
   $('.monf').addEventListener('submit', async (e) => {
