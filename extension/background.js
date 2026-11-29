@@ -118,3 +118,21 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
 });
+
+// ---------------------------------------------------------------
+// Chrome を起動したら、教室のポータルを開く
+//  - 起動直後の空の「新しいタブ」があれば、それをポータルにする（タブを増やしすぎない）
+//  - すでにポータルが開いていれば、そのタブを前に出すだけ
+// ---------------------------------------------------------------
+const PORTAL = APP + '/portal/';
+async function openPortal() {
+  try {
+    const tabs = await chrome.tabs.query({});
+    const has = tabs.find((t) => (t.url || t.pendingUrl || '').indexOf(PORTAL) === 0);
+    if (has) { await chrome.tabs.update(has.id, { active: true }); return; }
+    const blank = tabs.find((t) => /^chrome:\/\/(newtab|new-tab-page)\/?$|^about:blank$/.test(t.url || t.pendingUrl || ''));
+    if (blank) await chrome.tabs.update(blank.id, { url: PORTAL, active: true });
+    else await chrome.tabs.create({ url: PORTAL, active: true });
+  } catch (e) { /* noop */ }
+}
+chrome.runtime.onStartup.addListener(() => { setTimeout(openPortal, 800); });
