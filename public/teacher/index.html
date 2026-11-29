@@ -348,7 +348,7 @@
     const id = $('.rstu').value;
     if (!id) return;
     const d = await api({ action: 'days', id }, '/api/activity');
-    $('.rday').innerHTML = d.ok && d.days.length ? d.days.map((x) => '<option>' + x + '</option>').join('') : '<option value="">記録なし</option>';
+    $('.rday').innerHTML = d.ok && Array.isArray(d.days) && d.days.length ? d.days.map((x) => '<option>' + x + '</option>').join('') : '<option value="">記録なし</option>';
     if (!d.ok) msg(rmsg, 'ng', d.error || '記録を読みこめませんでした'); else msg(rmsg, 'ok', '');
     loadRepDay();
   }
@@ -359,7 +359,7 @@
     if (!id || !date) { $('.rfacts').innerHTML = '<span class="note">この生徒の記録はまだありません。</span>'; return; }
     const d = await api({ action: 'day', id, date }, '/api/activity');
     if (!d.ok) { msg(rmsg, 'ng', d.error || '読みこめませんでした'); return; }
-    $('.rfacts').innerHTML = d.summary.length ? d.summary.map((l) => '・' + escR(l)).join('<br>') : '<span class="note">この日の自動の記録はありません（メモだけでも作れます）。</span>';
+    $('.rfacts').innerHTML = Array.isArray(d.summary) && d.summary.length ? d.summary.map((l) => '・' + escR(l)).join('<br>') : '<span class="note">この日の自動の記録はありません（メモだけでも作れます）。</span>';
     if (d.saved) { $('.rtext').value = d.saved.text || ''; $('.rmemo').value = d.saved.memo || ''; countR(); }
   }
   $('.rstu').addEventListener('change', loadRepDays);
