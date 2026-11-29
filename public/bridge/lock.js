@@ -20,9 +20,11 @@
   const stopKeys = (e) => { if (!wrap.isConnected) return; e.stopImmediatePropagation(); };
   ['keydown', 'keyup', 'keypress'].forEach((t) => window.addEventListener(t, stopKeys, true));
   let done = false;
+  let mo = null;
   function open() {
     if (done) return;
     done = true;
+    if (mo) mo.disconnect();
     wrap.remove();
     ['keydown', 'keyup', 'keypress'].forEach((t) => window.removeEventListener(t, stopKeys, true));
   }
@@ -33,6 +35,6 @@
     if (e.data.kind === 'bai-unlock') open();
   });
   // Scratch がページを作りなおしても、ロックが消えないようにする
-  new MutationObserver(() => { if (!done && !wrap.isConnected) (document.documentElement || document).appendChild(wrap); })
-    .observe(document.documentElement || document, { childList: true });
+  mo = new MutationObserver(() => { if (!done && !wrap.isConnected) (document.documentElement || document).appendChild(wrap); });
+  mo.observe(document.documentElement || document, { childList: true });
 })();

@@ -1066,7 +1066,7 @@
   fab.addEventListener('click', () => setOpen(true));
   $('.close').addEventListener('click', () => setOpen(false));
   window.addEventListener('resize', layout);
-  setInterval(layout, 700);
+  setInterval(() => { if (!document.hidden) layout(); }, 1000);
 
   // ---------------------------------------------------------------
   // コードタブ（ブロック ⇄ DNCL／Python）
@@ -1254,7 +1254,15 @@
     }
   }
   // ブロックが変わったら（別のスプライトを選んだときも）、コードも新しくする。書きかえ中は変えない
-  setInterval(() => { if (open && view !== 'ai' && !codeState.dirty && !busy && !codeState.trial) loadCode(false, true); }, 1500);
+  // 軽くするため：ブロックが変わったときだけ読みなおす（変わったかどうかは、軽い問い合わせで調べる）
+  let lastTick = null;
+  setInterval(async () => {
+    if (document.hidden || !open || view === 'ai' || codeState.dirty || busy || codeState.trial || codeState.loading) return;
+    let t = null;
+    try { t = await bridge('changeTick', {}, 2000); } catch (e) { t = null; }
+    const key = t ? t.tick + '|' + t.editing : null;
+    if (key === null || key !== lastTick) { lastTick = key; loadCode(false, true); }
+  }, 1500);
 
   // どこも選んでいないときの Ctrl/Cmd+Z が、コード欄を勝手に元にもどさないようにする
   let beforeHistory = null;
@@ -1581,13 +1589,15 @@
       while (open && alive()) {
         let running = false;
         try {
+          if (document.hidden) { await new Promise((r) => setTimeout(r, 3000)); continue; }
           const f = await bridge('stageFrame', {}, 3000);
           if (f && f.url) stageImg.src = f.url;
           running = !!(f && f.running);
           if (f && f.question !== undefined && (f.question === null) === askShown) showQuestion(f.question);
         } catch (e) { /* noop */ }
         stageState.textContent = codeState.trial ? '● ためしに動かし中' : (running ? '● 動いています' : '');
-        await new Promise((r) => setTimeout(r, running || codeState.trial ? 150 : 1000));
+        // 軽くするため：止まっているときは2秒おき、ページが見えていないときは写さない
+        await new Promise((r) => setTimeout(r, document.hidden ? 3000 : running || codeState.trial ? 200 : 2000));
       }
     } finally {
       stageRunning = false;
@@ -2944,7 +2954,7 @@
       }
     } catch (e) { /* noop */ }
   }
-  setInterval(markZenkaku, 400);
+  setInterval(() => { if (!document.hidden) markZenkaku(); }, 1000);
 
   // ---------------------------------------------------------------
   // スタート

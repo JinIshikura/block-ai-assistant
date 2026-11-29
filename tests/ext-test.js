@@ -11,7 +11,7 @@ w.eval(fs.readFileSync(E + 'content.js', 'utf8'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.exitCode = 1; };
 (async () => {
-  await wait(800);
+  await wait(1300);
   const btns = [...w.document.querySelectorAll('.block-ai-menu-btn')].map((b) => b.textContent);
   ok(btns.join(',') === 'AIに聞く,コードで見る,学習', 'サーバーの設定どおりのボタン: ' + btns.join(','));
   ok(w.document.querySelector('.menu-bar_menu-bar-item_a').style.display === 'none', '「チュートリアル」を隠す');

@@ -16,7 +16,7 @@ function page(url) {
 }
 (async () => {
   const a = page('https://scratch.mit.edu/projects/9/editor');
-  await wait(900);
+  await wait(1400);
   const btns = [...a.document.querySelectorAll('.block-ai-menu-btn')];
   ok(btns.map((b) => b.textContent).join(',') === 'AIに聞く,コードで見る,学習', 'ふつうのタブ：「学習」ボタンが加わる');
   btns[2].click();

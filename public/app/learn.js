@@ -877,13 +877,15 @@
   async function loopStage() {
     if (!stageOn) return;
     let running = false;
+    if (document.hidden) { stageTimer = setTimeout(loopStage, 3000); return; }
     try {
       const r = await bridge('stageFrame', {}, 5000);
       if (r && r.url) el.stage.src = r.url;
       running = !!(r && r.running);
       if (r && r.question !== undefined) showAsk(busy ? null : r.question);
     } catch (e) { /* noop */ }
-    if (stageOn) stageTimer = setTimeout(loopStage, running || busy ? 120 : 700);
+    // 動いているときはなめらかに、止まっているときは少なめに写す（PCを重くしないため）
+    if (stageOn) stageTimer = setTimeout(loopStage, running || busy ? 130 : 1500);
   }
 
   // コード欄

@@ -1852,6 +1852,18 @@
     return { ok: true };
   }
 
+  // ブロックが変わったか（変わったときだけ、パネルがスクリプトを読みなおす → 軽くする）
+  let changeCount = 0;
+  function changeTick() {
+    const vm = vmOrThrow();
+    if (!vm.__blockAiTick) {
+      vm.__blockAiTick = true;
+      vm.on('PROJECT_CHANGED', () => { changeCount++; });
+      vm.on('workspaceUpdate', () => { changeCount++; });
+    }
+    return { tick: changeCount, editing: vm.editingTarget ? vm.editingTarget.id : '' };
+  }
+
   // 全画面のステージをクリック・キーで動かす
   function stageMouse(p) {
     const vm = vmOrThrow();
@@ -2130,6 +2142,7 @@
     defineFunction,
     greenFlag,
     stageFrame,
+    changeTick,
     answerQuestion,
     stageMouse,
     stageKey,

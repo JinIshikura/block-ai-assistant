@@ -30,7 +30,7 @@
   let config = FALLBACK;
   fetch(APP_ORIGIN + '/config.json', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
-    .then((c) => { if (c && c.menu && Array.isArray(c.menu.buttons)) { config = Object.assign({}, FALLBACK, c); removeButtons(); } })
+    .then((c) => { if (c && c.menu && Array.isArray(c.menu.buttons)) { config = Object.assign({}, FALLBACK, c); removeButtons(); try { decorateMenu(); } catch (e) { /* noop */ } } })
     .catch(() => { /* いつもの設定のまま */ });
 
   // ---------------------------------------------------------------
@@ -202,12 +202,13 @@
   // 作品のページが変わったら知らせる（新しく保存してIDが付いたときなど）
   let lastPath = location.pathname;
   setInterval(() => {
+    if (document.hidden) return;
     decorateMenu();
     if (location.pathname !== lastPath) {
       lastPath = location.pathname;
       toFrame(Object.assign({ kind: 'path' }, hostInfo()));
     }
-  }, 700);
+  }, 1000);
   decorateMenu();
 
   // 学習用のタブでは、Scratchの準備ができたら学習の画面を開く
