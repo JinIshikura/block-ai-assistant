@@ -217,3 +217,10 @@ h1,h2,h3{margin:0}
 .gal-ans h3{font-size:15px;margin-bottom:8px}
 .gal-ans .ans-list{max-height:none}
 .overlay .primary{margin-top:6px}
+
+/* 絵の上を流れるコメント */
+.cm-flow{position:absolute;left:100%;white-space:nowrap;pointer-events:none;z-index:3;font-weight:700;font-size:28px;color:var(--ink);
+  -webkit-text-stroke:5px #fff;paint-order:stroke fill;text-shadow:0 2px 8px rgba(13,27,42,.2);animation:cmflow 6.5s linear forwards;will-change:transform}
+.cm-flow.close{color:var(--close)}
+.cm-flow.correct{color:var(--yes);font-size:32px}
+@keyframes cmflow{from{transform:translateX(0)}to{transform:translateX(calc(-100% - 100vw))}}

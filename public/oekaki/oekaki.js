@@ -527,6 +527,7 @@
       if (S.chatIds.has(m.id)) return;
       S.chatIds.add(m.id);
       if (S.chatReady && m.kind === 'correct' && !m.mine) sfx('other');
+      if (S.chatReady && (m.kind === 'guess' || m.kind === 'close' || m.kind === 'correct')) flowComment(m);
       S.chatSince = Math.max(S.chatSince, m.id);
       let e;
       if (m.kind === 'sys') e = el('div', 'cm sys', m.text);
@@ -540,6 +541,24 @@
     });
     if (list.length && (atBottom || list.some((m) => m.mine))) box.scrollTop = box.scrollHeight;
     S.chatReady = true;
+  }
+  // みんなの回答を、絵の上に右から左へ流す（動画サイトのコメントのように）。正解・おしいは中身を出さない
+  const laneUntil = [];
+  function flowComment(m) {
+    const stage = $('stage');
+    const h = stage.clientHeight;
+    if (!h) return;
+    const text = m.kind === 'correct' ? m.name + ' 正解！' : m.kind === 'close' ? m.name + ' おしい！' : m.text;
+    const span = el('span', 'cm-flow ' + m.kind, text);
+    const lanes = Math.max(3, Math.floor((h - 40) / 44));
+    const t = Date.now();
+    let lane = 0;
+    for (let i = 0; i < lanes; i++) { if (!laneUntil[i] || laneUntil[i] < t) { lane = i; break; } if (laneUntil[i] < laneUntil[lane]) lane = i; }
+    laneUntil[lane] = t + 1800;
+    span.style.top = (16 + lane * 44) + 'px';
+    span.style.animationDuration = (6 + Math.random() * 1.5) + 's';
+    span.addEventListener('animationend', () => span.remove());
+    stage.appendChild(span);
   }
   function canGuess() {
     const r = S.room;
