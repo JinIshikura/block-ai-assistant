@@ -546,12 +546,12 @@
     if (!h) return;
     const text = m.kind === 'correct' ? m.name + ' 正解！' : m.kind === 'close' ? m.name + ' おしい！' : m.text;
     const span = el('span', 'cm-flow ' + m.kind, text);
-    const lanes = Math.max(3, Math.floor((h - 40) / 44));
+    const lanes = Math.max(3, Math.floor((h - 60) / 62));
     const t = Date.now();
     let lane = 0;
     for (let i = 0; i < lanes; i++) { if (!laneUntil[i] || laneUntil[i] < t) { lane = i; break; } if (laneUntil[i] < laneUntil[lane]) lane = i; }
     laneUntil[lane] = t + 1800;
-    span.style.top = (16 + lane * 44) + 'px';
+    span.style.top = (14 + lane * 62) + 'px';
     span.style.animationDuration = (6 + Math.random() * 1.5) + 's';
     span.addEventListener('animationend', () => span.remove());
     stage.appendChild(span);
