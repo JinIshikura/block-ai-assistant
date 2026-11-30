@@ -109,6 +109,7 @@
       <button class="ghost" type="button" id="skipBtn">このラウンドをとばす</button>
       <button class="danger" type="button" id="endBtn">ゲームを終わる</button>
       <button class="primary" type="button" id="againBtn" hidden>同じメンバーでもう一度</button>
+      <button class="ghost" type="button" id="galleryBtn2" hidden>みんなの絵と回答を見る</button>
     </div>
   </aside>
 
@@ -145,6 +146,18 @@
   </aside>
 </main>
 
+<!-- ふり返り（終わったあと） -->
+<div class="modal" id="gallery" hidden>
+  <div class="modal-card card" role="dialog" aria-labelledby="galTitle">
+    <div class="modal-head"><h2 id="galTitle">みんなの絵と回答</h2><button class="ghost" type="button" id="galClose">閉じる</button></div>
+    <div class="who-tabs" id="galTabs"></div>
+    <p class="gal-topic" id="galTopic"></p>
+    <div class="gal-body">
+      <div class="gal-pic"><canvas id="galCanvas"></canvas></div>
+      <div class="gal-ans"><h3>みんなの回答</h3><div id="galAnswers"></div></div>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast" hidden></div>
 <div class="boot" id="boot"><p id="bootMsg">読みこみ中…</p></div>
 <div class="confetti" id="confetti" aria-hidden="true"></div>

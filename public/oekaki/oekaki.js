@@ -249,6 +249,7 @@
     }
     S.room = r;
     S.ranking = d.ranking || [];
+    S.answers = d.answers || null;
     addChat(d.chat || []);
     $('roomTag').hidden = false;
     $('roomTag').textContent = 'あいことば：' + r.word;
@@ -360,6 +361,7 @@
     $('skipBtn').hidden = r.phase !== 'playing';
     $('endBtn').hidden = r.phase !== 'playing';
     $('againBtn').hidden = r.phase !== 'ended';
+    $('galleryBtn2').hidden = r.phase !== 'ended';
   }
   $('skipBtn').addEventListener('click', async () => { const d = await roomApi('skip'); if (d.ok) apply(d); else $('playErr').textContent = d.error; });
   (function () {
@@ -373,40 +375,70 @@
   $('againBtn').addEventListener('click', async () => { const d = await roomApi('again'); if (d.ok) apply(d); else $('playErr').textContent = d.error; });
 
   // 1秒より細かく、タイマーと重ね表示を動かす
+  // 重ね表示：中身が変わったときだけ作りなおす（ボタンが押せるように）
+  let ovKey = '';
+  function setOverlay(key, build) {
+    const ov = $('overlay');
+    if (key === ovKey) return;
+    ovKey = key;
+    ov.textContent = '';
+    ov.hidden = !build;
+    if (build) build(ov);
+  }
+  // みんなの回答（答え発表・ふり返りで使う）
+  function answersEl(list) {
+    const box = el('div', 'ans-list');
+    list.forEach((a) => {
+      const row = el('div', 'ans-row');
+      row.appendChild(el('span', 'ans-name', a.name));
+      const chips = el('span', 'ans-chips');
+      if (!a.guesses.length) chips.appendChild(el('span', 'ans-none', '（回答なし）'));
+      a.guesses.forEach((g) => chips.appendChild(el('span', 'ans-chip ' + g.kind, g.text || (g.kind === 'close' ? 'おしい' : g.kind === 'correct' ? '正解' : ''))));
+      row.appendChild(chips);
+      row.appendChild(el('span', 'ans-pt', a.points ? '+' + a.points : ''));
+      box.appendChild(row);
+    });
+    return box;
+  }
   function tick() {
     const r = S.room;
     if (!r || r.phase === 'waiting') return;
     const t = now();
-    const ov = $('overlay');
     const timer = $('timer');
-    ov.textContent = '';
-    ov.hidden = true;
     timer.classList.remove('low');
     if (r.phase === 'ended') {
       timer.textContent = '';
-      ov.hidden = false;
-      ov.appendChild(el('div', 'big', '結果発表'));
-      const pod = el('div', 'podium');
-      const top = S.ranking.slice(0, 3);
-      [1, 0, 2].forEach((i) => {
-        const p = top[i];
-        if (!p) return;
-        const d = el('div', 'p' + (i + 1));
-        d.appendChild(el('span', 'pn', p.rank + '位 ' + p.name));
-        d.appendChild(el('span', 'ps', p.score + '点'));
-        pod.appendChild(d);
+      setOverlay('ended:' + S.rid + ':' + S.ranking.map((p) => p.name + p.score).join(','), (ov) => {
+        ov.appendChild(el('div', 'big', '結果発表'));
+        const pod = el('div', 'podium');
+        const top = S.ranking.slice(0, 3);
+        [1, 0, 2].forEach((i) => {
+          const p = top[i];
+          if (!p) return;
+          const d = el('div', 'p' + (i + 1));
+          d.appendChild(el('span', 'pn', p.rank + '位 ' + p.name));
+          d.appendChild(el('span', 'ps', p.score + '点'));
+          pod.appendChild(d);
+        });
+        ov.appendChild(pod);
+        ov.appendChild(el('p', 'sub', 'おつかれさまでした！'));
+        const gb = el('button', 'primary', 'みんなの絵と回答を見る');
+        gb.type = 'button';
+        gb.addEventListener('click', openGallery);
+        ov.appendChild(gb);
       });
-      ov.appendChild(pod);
-      ov.appendChild(el('p', 'sub', 'おつかれさまでした！'));
     } else if (r.state === 'drawing' && t < r.roundStart) {
       timer.textContent = fmt(r.seconds * 1000);
-      ov.hidden = false;
-      ov.appendChild(el('div', 'sub', '第' + r.round + 'ラウンド'));
-      ov.appendChild(el('div', 'big', r.isDrawer ? 'あなたの番！' : r.drawer + 'さんの番'));
-      if (r.isDrawer && r.topic) ov.appendChild(el('div', 'sub', 'お題は「' + r.topic + '」 文字は書かないでね'));
-      ov.appendChild(el('div', 'n', String(Math.ceil((r.roundStart - t) / 1000))));
-      beep('r' + r.round + ':' + Math.ceil((r.roundStart - t) / 1000), 'tick');
+      const n = Math.ceil((r.roundStart - t) / 1000);
+      setOverlay('ready:' + r.round + ':' + n, (ov) => {
+        ov.appendChild(el('div', 'sub', '第' + r.round + 'ラウンド'));
+        ov.appendChild(el('div', 'big', r.isDrawer ? 'あなたの番！' : r.drawer + 'さんの番'));
+        if (r.isDrawer && r.topic) ov.appendChild(el('div', 'sub', 'お題は「' + r.topic + '」 文字は書かないでね'));
+        ov.appendChild(el('div', 'n', String(n)));
+      });
+      beep('r' + r.round + ':' + n, 'tick');
     } else if (r.state === 'drawing') {
+      setOverlay('', null);
       const left = r.roundEnd - t;
       timer.textContent = fmt(left);
       if (left < 10000) timer.classList.add('low');
@@ -414,22 +446,78 @@
       else if (left <= 5000 && left > 0) beep('l' + r.round + ':' + Math.ceil(left / 1000), 'tick');
     } else if (r.state === 'reveal') {
       timer.textContent = '';
-      ov.hidden = false;
-      ov.appendChild(el('div', 'sub', '答えは'));
-      ov.appendChild(el('div', 'big', '「' + (r.topic || '') + '」'));
-      const ok = S.ranking.filter((p) => p.correct);
-      if (ok.length) {
-        const wl = el('div', 'who-list');
-        ok.forEach((p) => wl.appendChild(el('span', '', p.name + ' +' + p.gained)));
-        ov.appendChild(wl);
-      } else ov.appendChild(el('div', 'sub', 'だれも当てられなかった…'));
-      ov.appendChild(el('div', 'sub', r.nextDrawer ? '次は ' + r.nextDrawer + 'さんの番' : 'もうすぐ結果発表'));
-    }
+      const ans = S.answers || [];
+      setOverlay('reveal:' + r.round + ':' + JSON.stringify(ans).length + ':' + r.nextDrawer, (ov) => {
+        ov.appendChild(el('div', 'sub', '答えは'));
+        ov.appendChild(el('div', 'big', '「' + (r.topic || '') + '」'));
+        if (!ans.some((a) => a.points)) ov.appendChild(el('div', 'sub', 'だれも当てられなかった…'));
+        if (ans.length) { ov.appendChild(el('div', 'ans-title', 'みんなの回答')); ov.appendChild(answersEl(ans)); }
+        ov.appendChild(el('div', 'sub', r.nextDrawer ? '次は ' + r.nextDrawer + 'さんの番' : 'もうすぐ結果発表'));
+      });
+    } else setOverlay('', null);
     updateComposer();
     $('stage').classList.toggle('can', canDraw());
     if (!canDraw()) $('brush').hidden = true;
   }
   setInterval(tick, 200);
+
+  // ------------------------------------------------------------ ふり返り（終わったあと：全ラウンドの絵とみんなの回答）
+  async function openGallery() {
+    const d = await roomApi('gallery');
+    if (!d.ok) { $('playErr').textContent = d.error; return; }
+    S.gallery = d.rounds;
+    S.galPick = 0;
+    $('gallery').hidden = false;
+    renderGallery();
+  }
+  function renderGallery() {
+    const tabs = $('galTabs');
+    tabs.textContent = '';
+    S.gallery.forEach((g, i) => {
+      const b = el('button', 'wt' + (i === S.galPick ? ' on' : ''));
+      b.type = 'button';
+      b.appendChild(document.createTextNode('第' + g.round + '回 ' + g.drawer));
+      b.addEventListener('click', () => { S.galPick = i; renderGallery(); });
+      tabs.appendChild(b);
+    });
+    const g = S.gallery[S.galPick];
+    if (!g) return;
+    $('galTopic').textContent = 'お題「' + g.topic + '」 ・ 描いた人：' + g.drawer;
+    const ans = $('galAnswers');
+    ans.textContent = '';
+    ans.appendChild(answersEl(g.answers));
+    // 絵を描きなおす
+    const c = $('galCanvas');
+    const box = c.parentElement;
+    const w = Math.max(200, Math.min(box.clientWidth - 24, ((box.clientHeight - 24) * W) / H)) || 600;
+    const dpr = window.devicePixelRatio || 1;
+    c.style.width = w + 'px';
+    c.style.height = (w * H) / W + 'px';
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(((w * H) / W) * dpr);
+    const x = c.getContext('2d');
+    const sc = c.width / W;
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, c.width, c.height);
+    let strokes = [];
+    g.ops.forEach((op) => {
+      if (op.t === 'clear') strokes = [];
+      else if (op.t === 'undo') strokes = strokes.filter((q) => q.k !== op.k);
+      else if (op.t === 'l') addSeg(strokes, op);
+    });
+    strokes.forEach((q) => {
+      x.strokeStyle = q.c; x.fillStyle = q.c; x.lineWidth = q.w * sc; x.lineCap = 'round'; x.lineJoin = 'round';
+      if (q.p.length === 1) { x.beginPath(); x.arc(q.p[0][0] * sc, q.p[0][1] * sc, (q.w * sc) / 2, 0, Math.PI * 2); x.fill(); return; }
+      x.beginPath(); x.moveTo(q.p[0][0] * sc, q.p[0][1] * sc);
+      for (let i = 1; i < q.p.length; i++) x.lineTo(q.p[i][0] * sc, q.p[i][1] * sc);
+      x.stroke();
+    });
+  }
+  const closeGal = () => { $('gallery').hidden = true; };
+  $('galClose').addEventListener('click', closeGal);
+  $('gallery').addEventListener('click', (e) => { if (e.target === $('gallery')) closeGal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeGal(); });
+  $('galleryBtn2').addEventListener('click', openGallery);
 
   // ------------------------------------------------------------ チャット
   function addChat(list) {

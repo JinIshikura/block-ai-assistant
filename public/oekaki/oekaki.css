@@ -189,3 +189,31 @@ h1,h2,h3{margin:0}
 .host-opt input{width:18px;height:18px;accent-color:var(--ink)}
 .create-row label.host-opt{flex-direction:row;align-items:center;min-height:48px;flex:0 0 auto;min-width:0}
 .ghost.sound{min-height:38px;padding:0 14px;font-size:14px}
+
+/* みんなの回答 */
+.ans-title{font-size:13px;font-weight:700;color:var(--ink2);margin-top:4px}
+.ans-list{display:flex;flex-direction:column;gap:6px;width:100%;max-width:640px;max-height:38vh;overflow:auto;text-align:left}
+.ans-row{display:grid;grid-template-columns:110px minmax(0,1fr) 44px;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.ans-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ans-chips{display:flex;flex-wrap:wrap;gap:4px}
+.ans-chip{border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700;background:#F1EEE6;color:var(--ink2)}
+.ans-chip.close{background:var(--close-l);color:var(--close)}
+.ans-chip.correct{background:var(--yes-l);color:var(--yes)}
+.ans-none{font-size:13px;color:var(--muted)}
+.ans-pt{font-family:var(--mono);font-weight:700;color:var(--yes);text-align:right}
+/* ふり返り */
+.modal{position:fixed;inset:0;background:rgba(13,27,42,.45);z-index:45;display:flex;align-items:center;justify-content:center;padding:28px}
+.modal-card{width:min(1180px,100%);height:min(88vh,900px);display:flex;flex-direction:column;overflow:hidden}
+.modal-head{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+.modal-head h2{font-family:var(--mincho);font-weight:800;font-size:22px}
+.who-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#FBFAF7}
+.wt{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:5px 14px;font-weight:700;cursor:pointer;font-size:14px}
+.wt.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.gal-topic{margin:0;padding:10px 20px 0;font-weight:700;font-family:var(--mincho);font-size:20px}
+.gal-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:16px;padding:12px 20px 20px}
+.gal-pic{min-height:0;display:flex;align-items:center;justify-content:center;background:#E4DFD3;border-radius:12px;padding:10px}
+.gal-pic canvas{background:#fff;border-radius:8px;box-shadow:0 0 0 2px #C9C2B2}
+.gal-ans{min-height:0;overflow:auto}
+.gal-ans h3{font-size:15px;margin-bottom:8px}
+.gal-ans .ans-list{max-height:none}
+.overlay .primary{margin-top:6px}

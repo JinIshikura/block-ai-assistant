@@ -234,6 +234,19 @@ async function advance(D, room) {
   }
 }
 
+// ---------------------------------------------------------------- みんなの回答
+//  ラウンドの答え発表のあと（または終わったあと）だけ、正解・おしいの答えの中身もふくめて見せる
+async function roundAnswers(D, room, round, drawerId) {
+  const rows = await all(D, "SELECT uid, name, kind, text, points FROM ok_chat WHERE rid = ? AND round = ? AND kind IN ('guess', 'close', 'correct') ORDER BY id", room.rid, round);
+  const players = await all(D, 'SELECT uid, name FROM ok_players WHERE rid = ? ORDER BY joined', room.rid);
+  return players.filter((p) => p.uid !== drawerId && !watching(room, p.uid)).map((p) => {
+    const mine = rows.filter((r) => r.uid === p.uid);
+    const ok = mine.find((r) => r.kind === 'correct');
+    return { name: p.name, points: ok ? ok.points : 0, guesses: mine.map((r) => ({ kind: r.kind, text: r.text })) };
+  }).sort((a, b) => b.points - a.points);
+}
+const roundOpen = (room, round) => room.phase === 'ended' || round < room.round || (round === room.round && room.state === 'reveal');
+
 // ---------------------------------------------------------------- 画面に渡す形
 async function view(D, room, s, b) {
   const players = await all(D, 'SELECT * FROM ok_players WHERE rid = ? ORDER BY joined', room.rid);
@@ -275,6 +288,7 @@ async function view(D, room, s, b) {
       correctCount: correct.size, players: players.map((x) => ({ name: x.name, role: x.role, me: x.uid === s.id }))
     },
     ranking,
+    answers: room.round && room.state === 'reveal' ? await roundAnswers(D, room, room.round, room.drawer_id) : null,
     ops: ops.map((x) => ({ id: x.id, op: JSON.parse(x.op) })),
     chat: chat.map((x) => ({ id: x.id, name: x.name, kind: x.kind, text: x.kind === 'guess' || x.kind === 'sys' ? x.text : '', points: x.points, mine: x.uid === s.id }))
   };
@@ -340,6 +354,21 @@ export async function onRequestPost({ request, env }) {
 
   if (action === 'join') { await ensurePlayer(D, room, s); await advance(D, room); return json(await view(D, room, s, b)); }
   if (action === 'state') { await advance(D, room); return json(await view(D, room, s, b)); }
+
+  // 終わったあとに、全ラウンドの絵とみんなの回答を見る
+  if (action === 'gallery') {
+    if (room.phase !== 'ended') return fail('ゲームが終わったあとに見られます', 403);
+    const names = new Map((await all(D, 'SELECT uid, name FROM ok_players WHERE rid = ?', room.rid)).map((x) => [x.uid, x.name]));
+    const rounds = [];
+    for (let r = 1; r <= (room.round || 0); r++) {
+      if (!roundOpen(room, r)) continue;
+      const drawerId = room.order[r - 1];
+      const topic = r === room.round && room.topic ? room.topic : room.topics[r - 1];
+      const ops = await all(D, 'SELECT op FROM ok_ops WHERE rid = ? AND round = ? ORDER BY id LIMIT 3000', room.rid, r);
+      rounds.push({ round: r, drawer: names.get(drawerId) || '', topic: topic ? topic.word : '', ops: ops.map((x) => JSON.parse(x.op)), answers: await roundAnswers(D, room, r, drawerId) });
+    }
+    return json({ ok: true, rounds });
+  }
 
   if (action === 'start') {
     if (!host) return fail('スタートできるのは、部屋をつくった先生だけです', 403);
@@ -410,12 +439,12 @@ export async function onRequestPost({ request, env }) {
         await D.batch([
           D.prepare('UPDATE ok_players SET score = score + ? WHERE rid = ? AND uid = ?').bind(pt, room.rid, s.id),
           D.prepare('UPDATE ok_players SET score = score + ? WHERE rid = ? AND uid = ?').bind(DRAWER_POINTS, room.rid, room.drawer_id),
-          D.prepare("INSERT INTO ok_chat (rid, round, at, uid, name, kind, text, points) VALUES (?, ?, ?, ?, ?, 'correct', '', ?)").bind(room.rid, room.round, now, s.id, me.name, pt)
+          D.prepare("INSERT INTO ok_chat (rid, round, at, uid, name, kind, text, points) VALUES (?, ?, ?, ?, ?, 'correct', ?, ?)").bind(room.rid, room.round, now, s.id, me.name, text, pt)
         ]);
       }
       await advance(D, room);
     } else {
-      await run(D, 'INSERT INTO ok_chat (rid, round, at, uid, name, kind, text, points) VALUES (?, ?, ?, ?, ?, ?, ?, 0)', room.rid, room.round, now, s.id, me.name, result === 'close' ? 'close' : 'guess', result === 'close' ? '' : text);
+      await run(D, 'INSERT INTO ok_chat (rid, round, at, uid, name, kind, text, points) VALUES (?, ?, ?, ?, ?, ?, ?, 0)', room.rid, room.round, now, s.id, me.name, result === 'close' ? 'close' : 'guess', text);
     }
     const v = await view(D, room, s, b);
     v.result = result;
