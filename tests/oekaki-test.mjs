@@ -50,7 +50,12 @@ const topics = JSON.parse(room.topics_json);
 ok(topics.length === 9 && topics.some((t) => t.word === 'きりん' || t.word === 'しょうぼうしゃ') && !topics.some((t) => t.reading === 'Hen'), 'AIのお題を使い、おかしなお題は使わない（予備のお題とまぜる）');
 
 // お題はばらばらに並ぶので、このテストでは1ラウンド目のお題を「きりん」に決めておく
-sql('UPDATE ok_rooms SET topic_json = ? WHERE key = ?', JSON.stringify({ word: 'きりん', reading: 'きりん', aliases: ['麒麟', 'ジラフ'] }), W);
+{
+  const kirinT = { word: 'きりん', reading: 'きりん', aliases: ['麒麟', 'ジラフ'] };
+  const ts = JSON.parse(MON._db.prepare('SELECT topics_json FROM ok_rooms WHERE key = ?').get(W).topics_json);
+  ts[0] = kirinT;
+  sql('UPDATE ok_rooms SET topic_json = ?, topics_json = ? WHERE key = ?', JSON.stringify(kirinT), JSON.stringify(ts), W);
+}
 const order = JSON.parse(room.order_json);
 const tok = (uid) => S[Number(uid.slice(3)) - 1];
 const drawer = tok(order[0]);
