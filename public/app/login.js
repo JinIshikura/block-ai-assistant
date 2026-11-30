@@ -3,7 +3,8 @@
  *  - 合言葉（トークン）はこのPCのこのブラウザに保存し、12時間で切れる
  *  - ポータル（/portal/）でログインしていれば、クッキーで受けとって自動でログインする
  *  - window.BlockAuth = { ready, enabled, token(), user(), logout(), require() }
- *  - window.BlockAuthOptions = { backLabel, onBack, noBack, lead }：「もどる」ボタンの名前と動き（ポータル用）、ボタンなし、説明文
+ *  - window.BlockAuthOptions = { backLabel, onBack, noBack, lead, skipLogin }：「もどる」ボタンの名前と動き（ポータル用）、ボタンなし、説明文
+ *    skipLogin()：true を返すと、ログインしていなくても最初にログイン画面を出さない（招待リンクのゲスト参加用）
  *  - IDとパスワードがブラウザに保存されないよう、パスワード欄は type="password" を使わず、文字を●で隠すだけにしている
  */
 (function () {
@@ -154,6 +155,7 @@
       if (d.ok) { user = d.user; notify(); if (d.mustChange) showChange(); return; }
       token = ''; save();
     }
+    if (OPT.skipLogin && OPT.skipLogin()) return;
     showLogin('');
   })();
 

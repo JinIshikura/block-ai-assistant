@@ -53,11 +53,25 @@
     <form class="create-row" id="createForm" autocomplete="off">
       <label>あいことば<input class="word-input sm" id="createWord" maxlength="12" placeholder="ひらがな・漢字で2〜12文字" spellcheck="false"></label>
       <label class="narrow">1ラウンドの時間<select id="seconds"><option value="60">60秒</option><option value="90" selected>90秒</option><option value="120">120秒</option></select></label>
+      <label class="host-opt narrow"><input type="checkbox" id="hostPlays">自分も描く・当てる（テストプレイ向け）</label>
       <button class="ghost" type="button" id="diceBtn">おまかせ</button>
       <button class="primary" type="submit">部屋をつくる</button>
       <div class="err" id="createErr"></div>
     </form>
   </section>
+</main>
+
+<!-- 招待リンクから来た人（ログインなし） -->
+<main class="guestjoin" id="guestjoin" hidden>
+  <form class="card gj" id="guestForm" autocomplete="off">
+    <p class="eyebrow">招待されたゲーム</p>
+    <h2>部屋に参加する</h2>
+    <p class="hint">あいことば：<b id="gjWord"></b></p>
+    <label class="gj-l">ニックネーム<input class="word-input sm" id="gjName" maxlength="12" placeholder="じん" spellcheck="false"></label>
+    <div class="err" id="gjErr"></div>
+    <button class="primary big" type="submit">参加する</button>
+    <button class="linkish" type="button" id="gjLogin">教室のIDでログインする</button>
+  </form>
 </main>
 
 <!-- 待合室 -->
@@ -67,6 +81,10 @@
     <div class="big-word" id="waitWord"></div>
     <p class="wait-sub" id="waitSub"></p>
     <div class="players" id="waitPlayers"></div>
+    <div class="invite" id="inviteBox" hidden>
+      <p class="hint">友だちを招待：このリンクを送ると、ログインなしで参加できます</p>
+      <div class="inv-row"><input id="inviteUrl" readonly><button class="ghost" type="button" id="inviteCopy">コピー</button></div>
+    </div>
     <div class="host-only" id="waitHost" hidden>
       <button class="primary huge" type="button" id="startBtn">スタート</button>
       <p class="hint">スタートを押すと、AIがお題を作ります（数秒かかります）</p>
@@ -85,6 +103,7 @@
     </div>
     <div class="card host-card" id="hostBox" hidden>
       <h3>先生のそうさ</h3>
+      <button class="ghost" type="button" id="inviteCopy2">招待リンクをコピー</button>
       <button class="ghost" type="button" id="skipBtn">このラウンドをとばす</button>
       <button class="danger" type="button" id="endBtn">ゲームを終わる</button>
       <button class="primary" type="button" id="againBtn" hidden>同じメンバーでもう一度</button>
@@ -128,7 +147,9 @@
 <div class="confetti" id="confetti" aria-hidden="true"></div>
 
 <script>
-window.BlockAuthOptions = { noBack: true, lead: 'おえかきあてっこで遊ぶには、教室のIDとパスワードでログインしてね。' };
+window.BlockAuthOptions = { noBack: true, lead: 'おえかきあてっこで遊ぶには、教室のIDとパスワードでログインしてね。',
+  // 招待リンク（?join=あいことば&key=招待キー）で来た人・ゲストで参加中の人には、ログイン画面を出さない
+  skipLogin: function () { var q = new URLSearchParams(location.search); var g = null; try { g = sessionStorage.getItem('ok:guest'); } catch (e) { /* noop */ } return !!(q.get('join') && q.get('key')) || !!g; } };
 </script>
 <script src="/app/login.js"></script>
 <script src="oekaki.js"></script>

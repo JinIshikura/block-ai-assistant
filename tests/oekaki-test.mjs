@@ -122,3 +122,31 @@ await A({ action: 'create', students: [{ id: 'kid4', name: 'めい', password: '
 const S4 = (await A({ action: 'login', id: 'kid4', password: 'p4' })).token;
 r = await O({ action: 'join', word: W }, S4);
 ok(r.room.rounds === 4, 'とちゅうから入った人も、描く順番の最後に入る');
+
+// ---------------- 招待リンク（ログインなしのゲスト）＋先生も参加
+const G = (body, guest) => ok_({ request: new Request('https://x.pages.dev/api/oekaki', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, guest ? { 'x-guest': guest } : {}), body: JSON.stringify(body) }), env }).then(async (x) => Object.assign(await x.json(), { status: x.status }));
+aiFail = false;
+const W3 = 'しょうたいのもり';
+r = await O({ action: 'create', word: W3, hostPlays: true }, T);
+const inv = r.room.invite;
+ok(r.ok && /^[0-9a-f]{10}$/.test(inv) && !r.room.observer, '招待キーができる。「自分も参加」なら先生も遊べる');
+r = await G({ action: 'guestJoin', word: W3, key: 'nope', name: 'じろう' });
+ok(r.status === 404, 'まちがった招待キーでは入れない');
+r = await G({ action: 'guestJoin', word: W3, key: inv, name: 'じろう' });
+const gt = r.guest;
+ok(r.ok && gt && r.room.players.some((p) => p.name === 'じろう'), 'ゲストはニックネームで入れる');
+r = await G({ action: 'start', word: W3 }, gt);
+ok(r.status === 403, 'ゲストはスタートできない');
+r = await O({ action: 'start', word: W3 }, T);
+ok(r.ok && r.room.rounds === 2 && r.ranking.some((x) => x.name === '先生') && !r.room.topic === !r.room.isDrawer, '先生も描く順番と得点に入る（描く番でなければお題は見えない）');
+sql('UPDATE ok_rooms SET round_start = ?, round_end = ? WHERE key = ?', Date.now() - 1000, Date.now() + 80000, W3);
+const gState = await G({ action: 'state', word: W3 }, gt);
+const guesser = gState.room.isDrawer ? null : gt;
+if (guesser) {
+  const topic = JSON.parse(MON._db.prepare('SELECT topic_json FROM ok_rooms WHERE key = ?').get(W3).topic_json);
+  r = await G({ action: 'guess', word: W3, text: topic.reading }, gt);
+  ok(r.result === 'correct', 'ゲストも答えて点がもらえる');
+} else {
+  r = await O({ action: 'guess', word: W3, text: 'てすと' }, T);
+  ok(r.ok, '先生も答えられる（ゲストが描く番）');
+}

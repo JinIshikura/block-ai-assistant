@@ -29,7 +29,7 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  function show(id) { ['lobby', 'waiting', 'play'].forEach((x) => { $(x).hidden = x !== id; }); $('boot').hidden = true; }
+  function show(id) { ['lobby', 'waiting', 'play', 'guestjoin'].forEach((x) => { $(x).hidden = x !== id; }); $('boot').hidden = true; }
   const now = () => Date.now() + S.offset;
   function fmt(ms) { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
   async function api(action, data) {
@@ -38,14 +38,18 @@
     try {
       r = await fetch('/api/oekaki', {
         method: 'POST', credentials: 'same-origin',
-        headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}),
+        headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : GUEST ? { 'x-guest': GUEST.token } : {}),
         body: JSON.stringify(Object.assign({ action }, data || {}))
       });
     } catch (e) { return { ok: false, error: 'サーバーにつながりませんでした。インターネットを確かめてね。', net: true }; }
     let d = {};
     try { d = await r.json(); } catch (e) { d = { ok: false, error: 'サーバーの返事が読めませんでした' }; }
     d.status = r.status;
-    if (r.status === 401) { stopPoll(); window.BlockAuth.require('ログインが切れました。もう一度ログインしてね。'); }
+    if (r.status === 401) {
+      stopPoll();
+      if (!token && GUEST) guestLeave('参加の時間が切れました。もう一度ニックネームを入れてね。');
+      else window.BlockAuth.require('ログインが切れました。もう一度ログインしてね。');
+    }
     return d;
   }
   function roomApi(action, data) {
@@ -80,18 +84,81 @@
     }
   }
 
+  // ------------------------------------------------------------ 招待リンク（ログインなしのゲスト）
+  //  ?join=あいことば&key=招待キー で開いた人は、ニックネームだけで参加できる。ゲストのトークンはこのタブにだけ残す
+  const GKEY = 'ok:guest';
+  const INV = (() => { const q = new URLSearchParams(location.search); return q.get('join') && q.get('key') ? { word: q.get('join'), key: q.get('key') } : null; })();
+  let GUEST = null;
+  try { GUEST = JSON.parse(sessionStorage.getItem(GKEY) || 'null'); } catch (e) { GUEST = null; }
+  if (INV && GUEST && GUEST.key !== INV.key) GUEST = null;
+  const isGuest = () => !!GUEST && !(window.BlockAuth && window.BlockAuth.token());
+  function saveGuest() { try { if (GUEST) sessionStorage.setItem(GKEY, JSON.stringify(GUEST)); else sessionStorage.removeItem(GKEY); } catch (e) { /* noop */ } }
+  function cleanUrl() { if (location.search) history.replaceState(null, '', location.pathname); }
+  function guestHeader() { $('userName').textContent = GUEST.name + ' さん（ゲスト）'; $('logoutBtn').hidden = false; $('logoutBtn').textContent = '退出'; $('createBox').hidden = true; }
+  function showGuest(msg) {
+    stopPoll(); S.room = null;
+    show('guestjoin');
+    $('gjWord').textContent = INV ? INV.word : '';
+    $('gjErr').textContent = msg || '';
+    $('userName').textContent = ''; $('logoutBtn').hidden = true; $('leaveBtn').hidden = true; $('roomTag').hidden = true;
+    setTimeout(() => $('gjName').focus(), 30);
+  }
+  function onGuest() { guestHeader(); enterRoom(GUEST.word); }
+  function guestLeave(msg) {
+    GUEST = null; saveGuest();
+    if (INV) { showGuest(msg); return; }
+    stopPoll(); S.room = null;
+    show('');
+    $('userName').textContent = ''; $('logoutBtn').hidden = true; $('leaveBtn').hidden = true; $('roomTag').hidden = true;
+    $('boot').hidden = false;
+    $('bootMsg').textContent = msg || 'ゲームから退出しました。また招待リンクから参加できます。';
+  }
+  function inviteUrl(r) { return location.origin + location.pathname + '?join=' + encodeURIComponent(r.word) + '&key=' + r.invite; }
+  async function copyInvite(btn) {
+    if (!S.room || !S.room.invite) return;
+    const url = inviteUrl(S.room);
+    try { await navigator.clipboard.writeText(url); } catch (e) { const i = $('inviteUrl'); i.value = url; i.select(); try { document.execCommand('copy'); } catch (e2) { /* noop */ } }
+    const t = btn.textContent; btn.textContent = 'コピーしました'; setTimeout(() => { btn.textContent = t; }, 1800);
+  }
+  $('inviteCopy').addEventListener('click', () => copyInvite($('inviteCopy')));
+  $('inviteCopy2').addEventListener('click', () => copyInvite($('inviteCopy2')));
+  $('inviteUrl').addEventListener('focus', () => $('inviteUrl').select());
+  $('guestForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('gjName').value.trim();
+    if (!name) { $('gjErr').textContent = 'ニックネームを入れてね'; return; }
+    const btn = $('guestForm').querySelector('.primary');
+    btn.disabled = true;
+    resetRoomState();
+    const d = await api('guestJoin', { word: INV.word, key: INV.key, name, chatSince: -1, opsRound: -1, opsSince: 0 });
+    btn.disabled = false;
+    if (!d.ok) { $('gjErr').textContent = d.error; return; }
+    GUEST = { token: d.guest, word: INV.word, key: INV.key, name: d.room.players.find((p) => p.me).name };
+    saveGuest(); cleanUrl(); guestHeader();
+    apply(d, INV.word);
+  });
+  $('gjLogin').addEventListener('click', () => window.BlockAuth.require('教室のIDでログインしてね。'));
+
   // ------------------------------------------------------------ ログイン・ロビー
   function onAuth(user) {
     S.user = user;
     $('userName').textContent = user ? (user.role === 'teacher' ? user.name : user.name + ' さん') : '';
     $('logoutBtn').hidden = !user;
-    if (!user) { stopPoll(); ['lobby', 'waiting', 'play'].forEach((x) => { $(x).hidden = true; }); $('boot').hidden = false; $('bootMsg').textContent = 'ログインしてね'; return; }
+    $('logoutBtn').textContent = 'ログアウト';
+    if (!user) {
+      if (GUEST) { onGuest(); return; }
+      if (INV) { showGuest(); return; }
+      stopPoll(); ['lobby', 'waiting', 'play', 'guestjoin'].forEach((x) => { $(x).hidden = true; }); $('boot').hidden = false; $('bootMsg').textContent = 'ログインしてね'; return;
+    }
+    if (GUEST) { GUEST = null; saveGuest(); }
     $('createBox').hidden = user.role !== 'teacher';
     let w = '';
     try { w = sessionStorage.getItem('ok:word') || ''; } catch (e) { w = ''; }
+    if (INV) { w = INV.word; cleanUrl(); }
     if (w) enterRoom(w); else toLobby();
   }
   function toLobby(msg) {
+    if (isGuest()) { guestLeave(msg); return; }
     stopPoll();
     S.room = null; S.word = ''; S.rid = '';
     try { sessionStorage.removeItem('ok:word'); } catch (e) { /* noop */ }
@@ -109,7 +176,7 @@
     const btn = $('createForm').querySelector('.primary');
     btn.disabled = true;
     resetRoomState();
-    const d = await api('create', { word: $('createWord').value, seconds: Number($('seconds').value), chatSince: -1 });
+    const d = await api('create', { word: $('createWord').value, seconds: Number($('seconds').value), hostPlays: $('hostPlays').checked, chatSince: -1 });
     btn.disabled = false;
     if (!d.ok) { $('createErr').textContent = d.error; return; }
     $('createErr').textContent = '';
@@ -137,7 +204,7 @@
     apply(d, word);
   }
   $('leaveBtn').addEventListener('click', () => toLobby());
-  $('logoutBtn').addEventListener('click', () => { toLobby(); window.BlockAuth.logout(); });
+  $('logoutBtn').addEventListener('click', () => { if (isGuest()) { guestLeave(); return; } toLobby(); window.BlockAuth.logout(); });
 
   // ------------------------------------------------------------ 受けとったデータを反映
   function apply(d, word) {
@@ -170,7 +237,7 @@
     addChat(d.chat || []);
     $('roomTag').hidden = false;
     $('roomTag').textContent = 'あいことば：' + r.word;
-    $('leaveBtn').hidden = false;
+    $('leaveBtn').hidden = isGuest();
     render();
     startPoll();
   }
@@ -206,7 +273,7 @@
     const r = S.room;
     show('waiting');
     $('waitWord').textContent = r.word;
-    const kids = r.players.filter((p) => p.role !== 'teacher').length;
+    const kids = r.players.filter((p) => p.role !== 'teacher' || r.hostPlays).length;
     $('waitSub').textContent = '1ラウンド' + r.seconds + '秒 ・ 参加者' + kids + '人（全員が1回ずつ描きます）';
     const box = $('waitPlayers');
     box.textContent = '';
@@ -218,6 +285,8 @@
     });
     $('waitHost').hidden = !r.isHost;
     $('waitMsg').hidden = r.isHost;
+    $('inviteBox').hidden = !(r.isHost && r.invite);
+    if (r.isHost && r.invite) $('inviteUrl').value = inviteUrl(r);
   }
   $('startBtn').addEventListener('click', async () => {
     $('startBtn').disabled = true;
@@ -260,7 +329,7 @@
     box.textContent = '';
     box.className = 'topic' + (r.isDrawer ? ' mine' : '');
     if (r.topic) {
-      const lbl = r.phase === 'ended' || r.state === 'reveal' ? '答え' : r.isDrawer ? 'お題（あなただけに見えます）' : r.isHost ? 'お題（先生）' : '正解！ お題は';
+      const lbl = r.phase === 'ended' || r.state === 'reveal' ? '答え' : r.isDrawer ? 'お題（あなただけに見えます）' : r.observer ? 'お題（先生）' : '正解！ お題は';
       box.appendChild(el('span', 'lbl', lbl));
       box.appendChild(el('span', 'word', r.topic));
     } else if (r.mask) {
@@ -271,6 +340,7 @@
   function renderHost() {
     const r = S.room;
     $('hostBox').hidden = !r.isHost;
+    $('inviteCopy2').hidden = !r.invite || r.phase === 'ended';
     $('skipBtn').hidden = r.phase !== 'playing';
     $('endBtn').hidden = r.phase !== 'playing';
     $('againBtn').hidden = r.phase !== 'ended';
@@ -363,7 +433,7 @@
   }
   function canGuess() {
     const r = S.room;
-    return r && r.phase === 'playing' && r.state === 'drawing' && now() >= r.roundStart && !r.isDrawer && !r.isHost && r.myCorrect == null;
+    return r && r.phase === 'playing' && r.state === 'drawing' && now() >= r.roundStart && !r.isDrawer && !r.observer && r.myCorrect == null;
   }
   function updateComposer() {
     const r = S.room;
@@ -373,7 +443,7 @@
     $('sendBtn').disabled = !ok;
     let ph = '答えを入力（Enterで送る）';
     if (!r || r.phase !== 'playing') ph = 'ゲームは終わりました';
-    else if (r.isHost) ph = '先生は見守り中です';
+    else if (r.observer) ph = '先生は見守り中です';
     else if (r.isDrawer) ph = 'あなたは描く番です';
     else if (r.myCorrect != null) ph = '正解！ ほかの人を待とう';
     else if (r.state !== 'drawing' || now() < r.roundStart) ph = 'ラウンドの開始を待っています';
@@ -553,5 +623,7 @@
     if (!window.BlockAuth.enabled) { $('bootMsg').textContent = 'ログインのしくみが設定されていないため、使えません（先生に連絡してね）'; return; }
     const u = window.BlockAuth.user();
     if (u && !S.user) onAuth(u);
+    else if (!u && GUEST) onGuest();
+    else if (!u && INV) showGuest();
   });
 })();

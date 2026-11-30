@@ -9,6 +9,7 @@
 import { getSession } from '../../lib/auth.js';
 import { normWord, validWord } from './umigame.js';
 import { FALLBACK_TOPICS } from '../../lib/oekaki-topics.js';
+import { guestTable, newInvite, cleanName, newGuest, getGuest } from '../../lib/guest.js';
 
 const MODEL = 'claude-sonnet-5-5';
 const FALLBACK_MODEL = 'claude-haiku-5-5';
@@ -69,7 +70,12 @@ function db(env) {
       D.prepare('CREATE TABLE IF NOT EXISTS ok_chat (id INTEGER PRIMARY KEY AUTOINCREMENT, rid TEXT, round INTEGER, at INTEGER, uid TEXT, name TEXT, kind TEXT, text TEXT, points INTEGER)'),
       D.prepare('CREATE INDEX IF NOT EXISTS ok_chat_i ON ok_chat (rid, id)'),
       D.prepare('CREATE TABLE IF NOT EXISTS ok_correct (rid TEXT, round INTEGER, uid TEXT, at INTEGER, points INTEGER, PRIMARY KEY (rid, round, uid))')
-    ]).catch((e) => { ready = null; throw e; });
+    ]).then(async () => {
+      // あとから足した列（招待キー・先生も参加）。すでにあるときのエラーは気にしない
+      await D.prepare('ALTER TABLE ok_rooms ADD COLUMN invite TEXT').run().catch(() => {});
+      await D.prepare('ALTER TABLE ok_rooms ADD COLUMN host_plays INTEGER').run().catch(() => {});
+      await guestTable(D);
+    }).catch((e) => { ready = null; throw e; });
   }
   return ready.then(() => env.MON);
 }
@@ -96,12 +102,14 @@ async function cleanup(D) {
     D.prepare('DELETE FROM ok_correct WHERE at < ?').bind(old)
   ]);
 }
+// 先生が見守り（参加しない）かどうか
+const watching = (room, uid) => room.host_id === uid && !room.host_plays;
 async function ensurePlayer(D, room, s) {
   const has = await one(D, 'SELECT uid FROM ok_players WHERE rid = ? AND uid = ?', room.rid, s.id);
   if (has) return;
   await run(D, 'INSERT OR IGNORE INTO ok_players (rid, uid, name, role, joined, score) VALUES (?, ?, ?, ?, ?, 0)', room.rid, s.id, String(s.name || s.id).slice(0, 30), s.role, Date.now());
   // とちゅうから入った人も、順番の最後に入れる（先生は描かない）
-  if (room.phase === 'playing' && s.id !== room.host_id && !room.order.includes(s.id)) {
+  if (room.phase === 'playing' && !watching(room, s.id) && !room.order.includes(s.id)) {
     room.order.push(s.id);
     await run(D, 'UPDATE ok_rooms SET order_json = ? WHERE key = ?', JSON.stringify(room.order), room.key);
   }
@@ -169,7 +177,7 @@ async function beginRound(D, room, idx, fromRound, fromState) {
   return ch;
 }
 async function guessers(D, room) {
-  return (await all(D, 'SELECT uid FROM ok_players WHERE rid = ?', room.rid)).filter((x) => x.uid !== room.drawer_id && x.uid !== room.host_id).length;
+  return (await all(D, 'SELECT uid FROM ok_players WHERE rid = ?', room.rid)).filter((x) => x.uid !== room.drawer_id && !watching(room, x.uid)).length;
 }
 async function advance(D, room) {
   for (let i = 0; i < 4 && room.phase === 'playing'; i++) {
@@ -194,14 +202,15 @@ async function view(D, room, s, b) {
   const players = await all(D, 'SELECT * FROM ok_players WHERE rid = ? ORDER BY joined', room.rid);
   const correct = new Map((await all(D, 'SELECT uid, points FROM ok_correct WHERE rid = ? AND round = ?', room.rid, room.round || 0)).map((x) => [x.uid, x.points]));
   const isHost = room.host_id === s.id;
+  const observer = watching(room, s.id);
   const isDrawer = room.phase === 'playing' && room.drawer_id === s.id;
   const name = (uid) => (players.find((x) => x.uid === uid) || {}).name || '';
   const now = Date.now();
   const total = room.seconds * 1000;
   const ratio = room.state === 'drawing' ? Math.min(1, Math.max(0, (now - room.round_start) / total)) : 1;
   const t = room.topic;
-  const showTopic = !!t && (isDrawer || isHost || room.state === 'reveal' || room.phase === 'ended' || correct.has(s.id));
-  const ranking = players.filter((x) => x.uid !== room.host_id).map((x) => ({
+  const showTopic = !!t && (isDrawer || observer || room.state === 'reveal' || room.phase === 'ended' || correct.has(s.id));
+  const ranking = players.filter((x) => !watching(room, x.uid)).map((x) => ({
     name: x.name, score: x.score, me: x.uid === s.id, drawer: room.phase === 'playing' && x.uid === room.drawer_id,
     correct: correct.has(x.uid), gained: correct.get(x.uid) || 0,
     drawn: room.order.indexOf(x.uid) >= 0 && room.order.indexOf(x.uid) < (room.round || 0) - (room.phase === 'ended' ? 0 : 1)
@@ -222,7 +231,7 @@ async function view(D, room, s, b) {
     room: {
       word: room.word, rid: room.rid, phase: room.phase, seconds: room.seconds, round: room.round || 0, rounds: room.order.length,
       state: room.state, roundStart: room.round_start || 0, roundEnd: room.round_end || 0, revealUntil: room.reveal_until || 0,
-      host: room.host_name, isHost, isDrawer, drawer: room.phase === 'playing' ? name(room.drawer_id) : '', nextDrawer: next ? name(next) : '',
+      host: room.host_name, isHost, observer, hostPlays: !!room.host_plays, isDrawer, invite: isHost ? room.invite || null : null, drawer: room.phase === 'playing' ? name(room.drawer_id) : '', nextDrawer: next ? name(next) : '',
       topic: showTopic ? t.word : null, reading: showTopic ? t.reading : null,
       mask: t && !showTopic ? mask(t.reading, ratio) : null,
       myCorrect: correct.has(s.id) ? correct.get(s.id) : null,
@@ -255,22 +264,35 @@ export async function onRequestPost({ request, env }) {
   if (origin && origin !== self) return fail('このサーバーのページからだけ使えます', 403);
   const D = await (db(env) || Promise.resolve(null)).catch(() => null);
   if (!D) return fail('サーバーの準備ができていません（先生に連絡してね）', 503);
-  const s = await getSession(env, request);
-  if (!s) return fail('ログインしてね', 401);
   let b;
   try { b = await request.json(); } catch (e) { return fail('データの形がおかしいです'); }
   const action = b && b.action;
+  // 招待リンクからの参加（ログインなし）
+  if (action === 'guestJoin') {
+    const gr = await getRoom(D, normWord(b.word));
+    if (!gr || !gr.invite || b.key !== gr.invite) return fail('招待リンクが正しくないか、部屋の時間が切れています', 404);
+    const name = cleanName(b.name);
+    if (!name) return fail('ニックネームを入れてね');
+    const g = await newGuest(D, 'oekaki', gr.key, name);
+    const gs = { id: g.uid, name, role: 'guest' };
+    await ensurePlayer(D, gr, gs);
+    await advance(D, gr);
+    return json(Object.assign(await view(D, gr, gs, b), { guest: g.token }));
+  }
+  const s = (await getSession(env, request)) || (await getGuest(D, request, 'oekaki'));
+  if (!s) return fail('ログインしてね', 401);
   const n = normWord(b.word);
   if (!validWord(n)) return fail('あいことばは、ひらがな・カタカナ・漢字で2〜12文字にしてね');
+  if (s.role === 'guest' && s.guestRoom !== n) return fail('招待された部屋にだけ入れます', 403);
 
   if (action === 'create') {
     if (s.role !== 'teacher') return fail('部屋をつくれるのは先生だけです', 403);
     const old = await getRoom(D, n);
     if (old && old.phase !== 'ended' && old.host_id !== s.id) return fail('そのあいことばは、いま使われています。別のあいことばにしてね', 409);
     await cleanup(D).catch(() => {});
-    const room = { key: n, rid: newRid(), word: String(b.word).normalize('NFKC').replace(/\s+/g, '').slice(0, 12), host_id: s.id, host_name: String(s.name || '先生'), phase: 'waiting', seconds: [60, 90, 120].includes(Number(b.seconds)) ? Number(b.seconds) : SECONDS, round: 0, order: [], topics: [], topic: null, state: 'waiting', created: Date.now() };
-    await run(D, "INSERT OR REPLACE INTO ok_rooms (key, rid, word, host_id, host_name, phase, seconds, round, order_json, topics_json, drawer_id, topic_json, state, round_start, round_end, reveal_until, created) VALUES (?, ?, ?, ?, ?, 'waiting', ?, 0, '[]', '[]', '', NULL, 'waiting', 0, 0, 0, ?)",
-      room.key, room.rid, room.word, room.host_id, room.host_name, room.seconds, room.created);
+    const room = { key: n, rid: newRid(), word: String(b.word).normalize('NFKC').replace(/\s+/g, '').slice(0, 12), host_id: s.id, host_name: String(s.name || '先生'), phase: 'waiting', seconds: [60, 90, 120].includes(Number(b.seconds)) ? Number(b.seconds) : SECONDS, round: 0, order: [], topics: [], topic: null, state: 'waiting', created: Date.now(), invite: newInvite(), host_plays: b.hostPlays ? 1 : 0 };
+    await run(D, "INSERT OR REPLACE INTO ok_rooms (key, rid, word, host_id, host_name, phase, seconds, round, order_json, topics_json, drawer_id, topic_json, state, round_start, round_end, reveal_until, created, invite, host_plays) VALUES (?, ?, ?, ?, ?, 'waiting', ?, 0, '[]', '[]', '', NULL, 'waiting', 0, 0, 0, ?, ?, ?)",
+      room.key, room.rid, room.word, room.host_id, room.host_name, room.seconds, room.created, room.invite, room.host_plays);
     await ensurePlayer(D, room, s);
     return json(await view(D, room, s, b));
   }
@@ -285,7 +307,7 @@ export async function onRequestPost({ request, env }) {
   if (action === 'start') {
     if (!host) return fail('スタートできるのは、部屋をつくった先生だけです', 403);
     if (room.phase !== 'waiting') return fail('もう始まっています');
-    const order = shuffle((await all(D, 'SELECT uid FROM ok_players WHERE rid = ? ORDER BY joined', room.rid)).map((x) => x.uid).filter((u) => u !== room.host_id));
+    const order = shuffle((await all(D, 'SELECT uid FROM ok_players WHERE rid = ? ORDER BY joined', room.rid)).map((x) => x.uid).filter((u) => !watching(room, u)));
     if (order.length < 2) return fail('2人以上そろってからスタートしてね');
     if (!env.ANTHROPIC_API_KEY) return fail('AIの準備ができていません', 503);
     const topics = await genTopics(env, order.length + 6);
@@ -333,7 +355,7 @@ export async function onRequestPost({ request, env }) {
   if (action === 'guess') {
     await advance(D, room);
     if (room.phase !== 'playing' || room.state !== 'drawing' || Date.now() < room.round_start) return fail('いまは答えられません');
-    if (host) return fail('先生は見守り中です');
+    if (watching(room, s.id)) return fail('先生は見守り中です');
     if (room.drawer_id === s.id) return fail('描く人は答えられません');
     await ensurePlayer(D, room, s);
     const text = String(b.text || '').trim().slice(0, MAX_GUESS);

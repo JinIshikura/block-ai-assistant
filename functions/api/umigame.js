@@ -8,6 +8,7 @@
 //  - 保存先は D1（バインド名 MON。見守りと同じデータベース。表は自動で作る）。同時の書きこみに強い
 import { getSession } from '../../lib/auth.js';
 import { PROBLEMS, findProblem, publicProblem } from '../../lib/umigame-problems.js';
+import { guestTable, newInvite, cleanName, newGuest, getGuest } from '../../lib/guest.js';
 
 const MODEL = 'claude-sonnet-5-5';
 const FALLBACK_MODEL = 'claude-haiku-5-5';
@@ -50,7 +51,12 @@ function db(env) {
       D.prepare('CREATE TABLE IF NOT EXISTS ug_first (rid TEXT, m INTEGER, at INTEGER, PRIMARY KEY (rid, m))'),
       D.prepare('CREATE TABLE IF NOT EXISTS ug_events (id INTEGER PRIMARY KEY AUTOINCREMENT, rid TEXT, at INTEGER, kind TEXT, text TEXT)'),
       D.prepare('CREATE INDEX IF NOT EXISTS ug_events_i ON ug_events (rid, id)')
-    ]).catch((e) => { ready = null; throw e; });
+    ]).then(async () => {
+      // あとから足した列（招待キー・先生も参加）。すでにあるときのエラーは気にしない
+      await D.prepare('ALTER TABLE ug_rooms ADD COLUMN invite TEXT').run().catch(() => {});
+      await D.prepare('ALTER TABLE ug_rooms ADD COLUMN host_plays INTEGER').run().catch(() => {});
+      await guestTable(D);
+    }).catch((e) => { ready = null; throw e; });
   }
   return ready.then(() => env.MON);
 }
@@ -77,7 +83,7 @@ async function cleanup(D) {
   ]);
 }
 const teamName = (t) => (TEAMS[t] ? TEAMS[t][0] : 'チーム' + (t + 1)) + 'チーム';
-const observer = (room, uid) => room.mode === 'team' && room.host_id === uid;
+const observer = (room, uid) => room.mode === 'team' && room.host_id === uid && !room.host_plays;
 const scopeOf = (room, pl) => (!pl ? null : room.mode === 'team' ? (pl.team == null ? null : 't:' + pl.team) : 'u:' + pl.uid);
 const who = (room, pl) => (room.mode === 'team' ? `${teamName(pl.team)}（${pl.name}さん）` : pl.name + 'さん');
 const addEvent = (D, rid, kind, text) => run(D, 'INSERT INTO ug_events (rid, at, kind, text) VALUES (?, ?, ?, ?)', rid, Date.now(), kind, text);
@@ -152,7 +158,8 @@ async function view(D, room, s, b) {
     truth: (room.phase === 'ended' || myDone) && p ? p.truth : null,
     hints: room.hints.filter((l) => p && p.hints[l - 1]).map((l) => ({ level: l, text: p.hints[l - 1] })),
     // 先生には、ヒントの中身は見せない（何番を送ったかだけ）
-    hostHints: isHost && p ? p.hints.map((_, i) => ({ level: i + 1, sent: room.hints.includes(i + 1) })) : null
+    hostHints: isHost && p ? p.hints.map((_, i) => ({ level: i + 1, sent: room.hints.includes(i + 1) })) : null,
+    invite: isHost ? room.invite || null : null
   };
   const since = Math.max(0, Number(b && b.since) || 0);
   const log = myScope ? await all(D, 'SELECT * FROM ug_log WHERE rid = ? AND scope = ? AND id > ? ORDER BY id LIMIT 300', room.rid, myScope, since) : [];
@@ -288,11 +295,22 @@ export async function onRequestPost({ request, env }) {
   if (origin && origin !== self) return fail('このサーバーのページからだけ使えます', 403);
   const D = await (db(env) || Promise.resolve(null)).catch(() => null);
   if (!D) return fail('サーバーの準備ができていません（先生に連絡してね）', 503);
-  const s = await getSession(env, request);
-  if (!s) return fail('ログインしてね', 401);
   let b;
   try { b = await request.json(); } catch (e) { return fail('データの形がおかしいです'); }
   const action = b && b.action;
+  // 招待リンクからの参加（ログインなし）
+  if (action === 'guestJoin') {
+    const gr = await getRoom(D, normWord(b.word));
+    if (!gr || !gr.invite || b.key !== gr.invite) return fail('招待リンクが正しくないか、部屋の時間が切れています', 404);
+    const name = cleanName(b.name);
+    if (!name) return fail('ニックネームを入れてね');
+    const g = await newGuest(D, 'umigame', gr.key, name);
+    const gs = { id: g.uid, name, role: 'guest' };
+    await ensurePlayer(D, gr, gs);
+    return json(Object.assign({ ok: true, now: Date.now(), guest: g.token }, await view(D, gr, gs, b)));
+  }
+  const s = (await getSession(env, request)) || (await getGuest(D, request, 'umigame'));
+  if (!s) return fail('ログインしてね', 401);
   const isTeacher = s.role === 'teacher';
   const reply = async (room) => json(Object.assign({ ok: true, now: Date.now() }, await view(D, room, s, b)));
 
@@ -303,6 +321,7 @@ export async function onRequestPost({ request, env }) {
 
   const n = normWord(b.word);
   if (!validWord(n)) return fail('あいことばは、ひらがな・カタカナ・漢字で2〜12文字にしてね');
+  if (s.role === 'guest' && s.guestRoom !== n) return fail('招待された部屋にだけ入れます', 403);
 
   if (action === 'create') {
     if (!isTeacher) return fail('部屋をつくれるのは先生だけです', 403);
@@ -315,10 +334,11 @@ export async function onRequestPost({ request, env }) {
     const teams = mode === 'team' ? Math.max(2, Math.min(TEAMS.length, Number(b.teams) || 2)) : 0;
     const room = {
       key: n, rid: newRid(), word: String(b.word).normalize('NFKC').replace(/\s+/g, '').slice(0, 12), problem: p.id,
-      host_id: s.id, host_name: String(s.name || '先生'), mode, teams, phase: 'waiting', start_at: 0, ended_at: 0, hints: [], created: Date.now()
+      host_id: s.id, host_name: String(s.name || '先生'), mode, teams, phase: 'waiting', start_at: 0, ended_at: 0, hints: [], created: Date.now(),
+      invite: newInvite(), host_plays: b.hostPlays ? 1 : 0
     };
-    await run(D, 'INSERT OR REPLACE INTO ug_rooms (key, rid, word, problem, host_id, host_name, mode, teams, phase, start_at, ended_at, hints, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      room.key, room.rid, room.word, room.problem, room.host_id, room.host_name, room.mode, room.teams, room.phase, 0, 0, '[]', room.created);
+    await run(D, 'INSERT OR REPLACE INTO ug_rooms (key, rid, word, problem, host_id, host_name, mode, teams, phase, start_at, ended_at, hints, created, invite, host_plays) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      room.key, room.rid, room.word, room.problem, room.host_id, room.host_name, room.mode, room.teams, room.phase, 0, 0, '[]', room.created, room.invite, room.host_plays);
     await ensurePlayer(D, room, s);
     return reply(room);
   }
@@ -336,7 +356,7 @@ export async function onRequestPost({ request, env }) {
     if (room.phase !== 'waiting') return fail('もう始まっています');
     if (room.mode === 'team') {
       // チーム分け：先生（見守り）以外を、ばらばらに並べてから順番に分ける
-      const ps = (await all(D, 'SELECT uid FROM ug_players WHERE rid = ?', room.rid)).filter((x) => x.uid !== room.host_id);
+      const ps = (await all(D, 'SELECT uid FROM ug_players WHERE rid = ?', room.rid)).filter((x) => x.uid !== room.host_id || room.host_plays);
       for (let i = ps.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ps[i], ps[j]] = [ps[j], ps[i]]; }
       const st = ps.map((x, i) => D.prepare('UPDATE ug_players SET team = ? WHERE rid = ? AND uid = ?').bind(i % room.teams, room.rid, x.uid));
       for (let t = 0; t < room.teams; t++) st.push(D.prepare('INSERT OR IGNORE INTO ug_teams (rid, team, at) VALUES (?, ?, ?)').bind(room.rid, t, Date.now()));

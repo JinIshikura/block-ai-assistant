@@ -266,3 +266,15 @@ h1,h2,h3{margin:0}
 .dm.hint{color:#A15C07}
 .dm.half,.dm.near{color:#1E3A8A}
 @keyframes dm{from{transform:translateX(100vw)}to{transform:translateX(-100%)}}
+
+/* 招待（ゲスト参加） */
+.guestjoin{min-height:calc(100vh - 68px);display:flex;align-items:center;justify-content:center;padding:32px}
+.gj{width:100%;max-width:480px;padding:36px 40px;display:flex;flex-direction:column;gap:12px}
+.gj h2{font-family:var(--mincho);font-weight:800;font-size:26px}
+.gj-l{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink2);font-weight:700}
+.linkish{border:none;background:none;color:var(--ink2);text-decoration:underline;cursor:pointer;font-size:14px;padding:4px}
+.invite{width:100%;max-width:600px;display:flex;flex-direction:column;gap:6px;background:#FBFAF7;border:1.5px dashed var(--line);border-radius:14px;padding:12px 14px;text-align:left}
+.inv-row{display:flex;gap:8px}
+.inv-row input{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font-family:var(--mono);font-size:13px;background:#fff;color:var(--ink2)}
+.host-opt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink2);font-weight:700;cursor:pointer}
+.host-opt input{width:18px;height:18px;accent-color:var(--ink)}

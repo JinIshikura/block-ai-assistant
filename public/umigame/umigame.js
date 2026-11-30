@@ -20,6 +20,61 @@
     flags: { hideResult: false, shownCount: false, seenHints: [], cheered: false }, hintArmed: 0
   };
 
+  // ------------------------------------------------------------ 招待リンク（ログインなしのゲスト）
+  //  ?join=あいことば&key=招待キー で開いた人は、ニックネームだけで参加できる。ゲストのトークンはこのタブにだけ残す
+  const GKEY = 'ug:guest';
+  const INV = (() => { const q = new URLSearchParams(location.search); return q.get('join') && q.get('key') ? { word: q.get('join'), key: q.get('key') } : null; })();
+  let GUEST = null;
+  try { GUEST = JSON.parse(sessionStorage.getItem(GKEY) || 'null'); } catch (e) { GUEST = null; }
+  if (INV && GUEST && GUEST.key !== INV.key) GUEST = null;
+  const isGuest = () => !!GUEST && !(window.BlockAuth && window.BlockAuth.token());
+  function saveGuest() { try { if (GUEST) sessionStorage.setItem(GKEY, JSON.stringify(GUEST)); else sessionStorage.removeItem(GKEY); } catch (e) { /* noop */ } }
+  function cleanUrl() { if (location.search) history.replaceState(null, '', location.pathname); }
+  function guestHeader() { $('userName').textContent = GUEST.name + ' さん（ゲスト）'; $('logoutBtn').hidden = false; $('logoutBtn').textContent = '退出'; $('createBox').hidden = true; }
+  function showGuest(msg) {
+    stopPoll(); S.room = null;
+    show('guestjoin');
+    $('gjWord').textContent = INV ? INV.word : '';
+    $('gjErr').textContent = msg || '';
+    $('userName').textContent = ''; $('logoutBtn').hidden = true; $('leaveBtn').hidden = true; $('roomTag').hidden = true;
+    setTimeout(() => $('gjName').focus(), 30);
+  }
+  function onGuest() { guestHeader(); enterRoom(GUEST.word); }
+  function guestLeave(msg) {
+    GUEST = null; saveGuest();
+    if (INV) { showGuest(msg); return; }
+    stopPoll(); S.room = null;
+    show('');
+    $('userName').textContent = ''; $('logoutBtn').hidden = true; $('leaveBtn').hidden = true; $('roomTag').hidden = true;
+    $('boot').hidden = false;
+    $('bootMsg').textContent = msg || 'ゲームから退出しました。また招待リンクから参加できます。';
+  }
+  function inviteUrl(r) { return location.origin + location.pathname + '?join=' + encodeURIComponent(r.word) + '&key=' + r.invite; }
+  async function copyInvite(btn) {
+    if (!S.room || !S.room.invite) return;
+    const url = inviteUrl(S.room);
+    try { await navigator.clipboard.writeText(url); } catch (e) { const i = $('inviteUrl'); i.value = url; i.select(); try { document.execCommand('copy'); } catch (e2) { /* noop */ } }
+    const t = btn.textContent; btn.textContent = 'コピーしました'; setTimeout(() => { btn.textContent = t; }, 1800);
+  }
+  $('inviteCopy').addEventListener('click', () => copyInvite($('inviteCopy')));
+  $('inviteCopy2').addEventListener('click', () => copyInvite($('inviteCopy2')));
+  $('inviteUrl').addEventListener('focus', () => $('inviteUrl').select());
+  $('guestForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('gjName').value.trim();
+    if (!name) { $('gjErr').textContent = 'ニックネームを入れてね'; return; }
+    const btn = $('guestForm').querySelector('.primary');
+    btn.disabled = true;
+    S.rid = ''; S.ev = null;
+    const d = await api('guestJoin', { word: INV.word, key: INV.key, name, since: 0, evSince: -1 });
+    btn.disabled = false;
+    if (!d.ok) { $('gjErr').textContent = d.error; return; }
+    GUEST = { token: d.guest, word: INV.word, key: INV.key, name: d.room.players.find((p) => p.me).name };
+    saveGuest(); cleanUrl(); guestHeader();
+    applyRoom(d, INV.word);
+  });
+  $('gjLogin').addEventListener('click', () => window.BlockAuth.require('教室のIDでログインしてね。'));
+
   // ------------------------------------------------------------ 共通
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -27,7 +82,7 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  function show(id) { ['lobby', 'waiting', 'play'].forEach((x) => { $(x).hidden = x !== id; }); $('boot').hidden = true; }
+  function show(id) { ['lobby', 'waiting', 'play', 'guestjoin'].forEach((x) => { $(x).hidden = x !== id; }); $('boot').hidden = true; }
   const now = () => Date.now() + S.offset;
   function fmt(ms, tenth) {
     ms = Math.max(0, ms);
@@ -48,14 +103,18 @@
     try {
       r = await fetch('/api/umigame', {
         method: 'POST', credentials: 'same-origin',
-        headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}),
+        headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : GUEST ? { 'x-guest': GUEST.token } : {}),
         body: JSON.stringify(Object.assign({ action }, data || {}))
       });
     } catch (e) { return { ok: false, error: 'サーバーにつながりませんでした。インターネットを確かめてね。', net: true }; }
     let d = {};
     try { d = await r.json(); } catch (e) { d = { ok: false, error: 'サーバーの返事が読めませんでした' }; }
     d.status = r.status;
-    if (r.status === 401) { stopPoll(); window.BlockAuth.require('ログインが切れました。もう一度ログインしてね。'); }
+    if (r.status === 401) {
+      stopPoll();
+      if (!token && GUEST) guestLeave('参加の時間が切れました。もう一度ニックネームを入れてね。');
+      else window.BlockAuth.require('ログインが切れました。もう一度ログインしてね。');
+    }
     return d;
   }
   // 部屋の操作：新しい記録・知らせのところから受けとる
@@ -70,16 +129,24 @@
     S.user = user;
     $('userName').textContent = user ? (user.role === 'teacher' ? user.name : user.name + ' さん') : '';
     $('logoutBtn').hidden = !user;
-    if (!user) { stopPoll(); ['lobby', 'waiting', 'play'].forEach((x) => { $(x).hidden = true; }); $('boot').hidden = false; $('bootMsg').textContent = 'ログインしてね'; return; }
+    $('logoutBtn').textContent = 'ログアウト';
+    if (!user) {
+      if (GUEST) { onGuest(); return; }
+      if (INV) { showGuest(); return; }
+      stopPoll(); ['lobby', 'waiting', 'play', 'guestjoin'].forEach((x) => { $(x).hidden = true; }); $('boot').hidden = false; $('bootMsg').textContent = 'ログインしてね'; return;
+    }
+    if (GUEST) { GUEST = null; saveGuest(); }
     $('createBox').hidden = user.role !== 'teacher';
     if (user.role === 'teacher' && !S.problems.length) loadProblems();
     let w = '';
     try { w = sessionStorage.getItem('ug:word') || ''; } catch (e) { w = ''; }
+    if (INV) { w = INV.word; cleanUrl(); }
     if (w) enterRoom(w); else toLobby();
   }
 
   // ------------------------------------------------------------ ロビー
   function toLobby(msg) {
+    if (isGuest()) { guestLeave(msg); return; }
     stopPoll();
     S.room = null; S.word = ''; S.rid = '';
     try { sessionStorage.removeItem('ug:word'); } catch (e) { /* noop */ }
@@ -119,6 +186,7 @@
     S.createMode = b.dataset.mode;
     document.querySelectorAll('.seg-b').forEach((x) => x.classList.toggle('on', x === b));
     $('teamCountBox').hidden = S.createMode !== 'team';
+    $('hostPlaysBox').hidden = S.createMode !== 'team';
     $('modeNote').textContent = S.createMode === 'team'
       ? 'スタートのときに自動でチーム分け。チームで質問と答えを共有して、チームのタイムで勝負（先生は見守り）'
       : 'ひとりずつ質問して、正解までのタイムで勝負';
@@ -133,7 +201,7 @@
     if (!$('createWord').value.trim()) dice();
     const btn = $('createForm').querySelector('.primary');
     btn.disabled = true;
-    const d = await api('create', { word: $('createWord').value, problemId: S.pick, mode: S.createMode, teams: Number($('teamCount').value), evSince: 0 });
+    const d = await api('create', { word: $('createWord').value, problemId: S.pick, mode: S.createMode, teams: Number($('teamCount').value), hostPlays: S.createMode === 'team' && $('hostPlays').checked, evSince: 0 });
     btn.disabled = false;
     if (!d.ok) { $('createErr').textContent = d.error; return; }
     $('createErr').textContent = '';
@@ -179,7 +247,7 @@
     S.room = room;
     $('roomTag').hidden = false;
     $('roomTag').textContent = 'あいことば：' + room.word;
-    $('leaveBtn').hidden = false;
+    $('leaveBtn').hidden = isGuest();
     render();
     startPoll();
   }
@@ -206,7 +274,7 @@
   }
   function stopPoll() { if (S.poll) clearInterval(S.poll); S.poll = 0; }
   $('leaveBtn').addEventListener('click', () => toLobby());
-  $('logoutBtn').addEventListener('click', () => { toLobby(); window.BlockAuth.logout(); });
+  $('logoutBtn').addEventListener('click', () => { if (isGuest()) { guestLeave(); return; } toLobby(); window.BlockAuth.logout(); });
 
   // ------------------------------------------------------------ 表示
   function render() {
@@ -234,6 +302,8 @@
     r.players.forEach((p) => box.appendChild(chipEl(p)));
     $('waitHost').hidden = !r.isHost;
     $('waitMsg').hidden = r.isHost;
+    $('inviteBox').hidden = !(r.isHost && r.invite);
+    if (r.isHost && r.invite) $('inviteUrl').value = inviteUrl(r);
     $('waitMsg').lastChild.textContent = r.mode === 'team' ? '先生の合図を待っています…（スタートのときにチームが決まります）' : '先生の合図を待っています…';
   }
   $('startBtn').addEventListener('click', async () => {
@@ -276,6 +346,7 @@
     $('pTitle').textContent = r.problem.title;
     $('pStory').textContent = r.problem.story || '';
     $('hostBox').hidden = !r.isHost;
+    $('inviteCopy2').hidden = !r.invite || r.phase === 'ended';
     $('endBtn').hidden = r.phase !== 'playing';
     $('nextBox').hidden = r.phase !== 'ended';
     renderTeamBand();
@@ -612,5 +683,7 @@
     if (!window.BlockAuth.enabled) { $('bootMsg').textContent = 'ログインのしくみが設定されていないため、使えません（先生に連絡してね）'; return; }
     const u = window.BlockAuth.user();
     if (u && !S.user) onAuth(u);
+    else if (!u && GUEST) onGuest();
+    else if (!u && INV) showGuest();
   });
 })();
