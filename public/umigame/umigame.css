@@ -278,3 +278,4 @@ h1,h2,h3{margin:0}
 .inv-row input{flex:1;min-width:0;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font-family:var(--mono);font-size:13px;background:#fff;color:var(--ink2)}
 .host-opt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink2);font-weight:700;cursor:pointer}
 .host-opt input{width:18px;height:18px;accent-color:var(--ink)}
+.ghost.sound{min-height:38px;padding:0 14px;font-size:14px}

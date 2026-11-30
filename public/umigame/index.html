@@ -17,6 +17,7 @@
   </div>
   <div class="who">
     <span class="room-tag" id="roomTag" hidden></span>
+    <button class="ghost sound" type="button" id="soundBtn" title="効果音の音あり／音なし">🔊 音あり</button>
     <span class="user" id="userName"></span>
     <button class="ghost" type="button" id="leaveBtn" hidden>部屋を出る</button>
     <button class="ghost" type="button" id="logoutBtn" hidden>ログアウト</button>
@@ -199,6 +200,7 @@ window.BlockAuthOptions = { noBack: true, lead: 'ウミガメのスープで遊�
   // 招待リンク（?join=あいことば&key=招待キー）で来た人・ゲストで参加中の人には、ログイン画面を出さない
   skipLogin: function () { var q = new URLSearchParams(location.search); var g = null; try { g = sessionStorage.getItem('ug:guest'); } catch (e) { /* noop */ } return !!(q.get('join') && q.get('key')) || !!g; } };
 </script>
+<script src="/app/sfx.js"></script>
 <script src="/app/login.js"></script>
 <script src="umigame.js"></script>
 </body>

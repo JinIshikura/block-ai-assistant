@@ -75,6 +75,15 @@
   });
   $('gjLogin').addEventListener('click', () => window.BlockAuth.require('教室のIDでログインしてね。'));
 
+  // ------------------------------------------------------------ 効果音（/app/sfx.js）
+  const sfx = (name) => { if (window.Sfx) window.Sfx.play(name); };
+  function answerSound(x, soft) {
+    if (soft) { sfx('neutral'); return; }
+    sfx(x.answer === 'はい' || x.answer === '部分的にはい' ? 'yes' : x.answer === 'いいえ' ? 'no' : 'neutral');
+    if (x.important) setTimeout(() => sfx('important'), 160);
+  }
+  if (window.Sfx) window.Sfx.bind($('soundBtn'));
+
   // ------------------------------------------------------------ 共通
   function el(tag, cls, text) {
     const e = document.createElement(tag);
@@ -243,7 +252,7 @@
     if (room.rid !== S.rid) {
       // 新しい問題：記録をリセット（部屋の中で問題が変わったときは、知らせも最初から）
       const changed = !!S.rid;
-      S.rid = room.rid; S.log = []; S.since = 0; S.feed = []; S.pending = null;
+      S.rid = room.rid; S.log = []; S.since = 0; S.feed = []; S.pending = null; S.logReady = false;
       S.ev = changed ? 0 : S.ev;
       loadFlags(); setMode('ask');
       if (changed) { applyLogs(d, true); }
@@ -258,7 +267,10 @@
   }
   function applyLogs(d, skip) {
     if (skip) return;
-    (d.log || []).forEach((x) => { if (!S.log.some((y) => y.id === x.id)) S.log.push(x); });
+    const added = (d.log || []).filter((x) => !S.log.some((y) => y.id === x.id));
+    added.forEach((x) => S.log.push(x));
+    if (S.logReady && added.some((x) => !x.mine)) sfx('neutral');
+    S.logReady = true;
     S.log.sort((a, b) => a.id - b.id);
     if (S.log.length) S.since = S.log[S.log.length - 1].id;
     const evs = d.events || [];
@@ -429,6 +441,7 @@
     const card = $('hintCard');
     card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
     toast('先生から ヒント' + fresh.map((h) => h.level).join('・') + ' が届いたよ！');
+    sfx('hint');
   }
   let toastTimer = 0;
   function toast(text) {
@@ -478,6 +491,8 @@
   // ------------------------------------------------------------ 流れる知らせ
   const lanes = [];
   function flow(e) {
+    // 答えの音とかさならないように、少しおくらせて鳴らす
+    if (e.kind === 'win') setTimeout(() => sfx('other'), 300); else if (e.kind !== 'hint') setTimeout(() => sfx('notice'), 450);
     const box = $('danmaku');
     const span = el('span', 'dm ' + (e.kind || ''), e.text);
     const n = 6;
@@ -586,9 +601,10 @@
       $('resEyebrow').textContent = team ? mine.name + ' 正解！' : '正解！';
       $('resTime').textContent = fmt(me.time, true);
       $('resSub').textContent = [mine && mine.rank ? '第' + mine.rank + '位' : '', '質問' + me.questions + '回', '回答' + me.guesses + '回', me.hints ? 'ヒント' + me.hints + 'こ' : '', team && me.by ? '答えた人：' + me.by : ''].filter(Boolean).join(' ・ ');
-      if (!S.flags.cheered) { S.flags.cheered = true; saveFlags(); confetti(90); }
+      if (!S.flags.cheered) { S.flags.cheered = true; saveFlags(); confetti(90); sfx('correct'); setTimeout(() => sfx('fanfare'), 650); }
     } else {
       $('resEyebrow').textContent = '終了';
+      if (!S.flags.revealed) { S.flags.revealed = true; saveFlags(); sfx('reveal'); }
       $('resTime').textContent = r.me.observer ? '結果発表' : '時間切れ';
       $('resSub').textContent = '真相はこちら';
     }
@@ -605,10 +621,10 @@
     $('count').hidden = !counting;
     if (counting) {
       const n = String(Math.ceil(left / 1000));
-      if ($('countN').textContent !== n) { const c = $('countN'); c.textContent = n; c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; }
+      if ($('countN').textContent !== n) { sfx('tick'); const c = $('countN'); c.textContent = n; c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; }
       $('pStory').style.visibility = 'hidden';
     } else $('pStory').style.visibility = '';
-    if (!counting && r.phase === 'playing' && !S.flags.shownCount) { S.flags.shownCount = true; saveFlags(); updateComposer(); setTimeout(() => $('input').focus(), 30); }
+    if (!counting && r.phase === 'playing' && !S.flags.shownCount) { if (r.startAt && now() - r.startAt < 3000) sfx('go'); S.flags.shownCount = true; saveFlags(); updateComposer(); setTimeout(() => $('input').focus(), 30); }
     let t;
     if (r.me.done) t = r.me.done.time;
     else if (r.phase === 'ended') t = (r.endedAt || now()) - r.startAt;
@@ -678,6 +694,8 @@
       return;
     }
     applyRoom(d);
+    if (mode === 'ask') { const mine = S.log.filter((x) => x.mine && x.kind === 'q').pop(); if (mine) answerSound(mine); }
+    else if (!d.room.me.done) sfx('wrong');
     if (!inp.disabled) inp.focus();
   });
 

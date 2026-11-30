@@ -188,3 +188,4 @@ h1,h2,h3{margin:0}
 .host-opt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink2);font-weight:700;cursor:pointer}
 .host-opt input{width:18px;height:18px;accent-color:var(--ink)}
 .create-row label.host-opt{flex-direction:row;align-items:center;min-height:48px;flex:0 0 auto;min-width:0}
+.ghost.sound{min-height:38px;padding:0 14px;font-size:14px}

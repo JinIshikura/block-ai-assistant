@@ -139,6 +139,12 @@
   });
   $('gjLogin').addEventListener('click', () => window.BlockAuth.require('教室のIDでログインしてね。'));
 
+  // ------------------------------------------------------------ 効果音（/app/sfx.js）
+  const sfx = (name) => { if (window.Sfx) window.Sfx.play(name); };
+  if (window.Sfx) window.Sfx.bind($('soundBtn'));
+  let lastBeep = '';
+  function beep(key, name) { if (lastBeep === key) return; lastBeep = key; sfx(name); }
+
   // ------------------------------------------------------------ ログイン・ロビー
   function onAuth(user) {
     S.user = user;
@@ -191,7 +197,7 @@
     enterRoom(w);
   });
   function resetRoomState() {
-    S.rid = ''; S.round = -1; S.ops = []; S.opsSince = 0; S.strokes = []; S.chatSince = -1; S.chatIds = new Set(); S.syncedRound = -1;
+    S.rid = ''; S.round = -1; S.ops = []; S.opsSince = 0; S.strokes = []; S.chatSince = -1; S.chatIds = new Set(); S.syncedRound = -1; S.chatReady = false; S.room = null;
     $('chat').textContent = '';
   }
   async function enterRoom(word) {
@@ -232,6 +238,11 @@
       }
     }
     if (r.isDrawer && S.syncedRound !== r.round && r.phase === 'playing') S.syncedRound = r.round;
+    const prev = S.room;
+    if (prev && prev.rid === r.rid) {
+      if (prev.phase === 'playing' && r.phase === 'ended') sfx('fanfare');
+      else if (prev.state === 'drawing' && r.state === 'reveal' && prev.round === r.round) sfx('reveal');
+    }
     S.room = r;
     S.ranking = d.ranking || [];
     addChat(d.chat || []);
@@ -390,10 +401,13 @@
       ov.appendChild(el('div', 'big', r.isDrawer ? 'あなたの番！' : r.drawer + 'さんの番'));
       if (r.isDrawer && r.topic) ov.appendChild(el('div', 'sub', 'お題は「' + r.topic + '」 文字は書かないでね'));
       ov.appendChild(el('div', 'n', String(Math.ceil((r.roundStart - t) / 1000))));
+      beep('r' + r.round + ':' + Math.ceil((r.roundStart - t) / 1000), 'tick');
     } else if (r.state === 'drawing') {
       const left = r.roundEnd - t;
       timer.textContent = fmt(left);
       if (left < 10000) timer.classList.add('low');
+      if (t - r.roundStart < 1500) beep('g' + r.round, r.isDrawer ? 'myturn' : 'go');
+      else if (left <= 5000 && left > 0) beep('l' + r.round + ':' + Math.ceil(left / 1000), 'tick');
     } else if (r.state === 'reveal') {
       timer.textContent = '';
       ov.hidden = false;
@@ -420,6 +434,7 @@
     list.forEach((m) => {
       if (S.chatIds.has(m.id)) return;
       S.chatIds.add(m.id);
+      if (S.chatReady && m.kind === 'correct' && !m.mine) sfx('other');
       S.chatSince = Math.max(S.chatSince, m.id);
       let e;
       if (m.kind === 'sys') e = el('div', 'cm sys', m.text);
@@ -432,6 +447,7 @@
       box.appendChild(e);
     });
     if (list.length && (atBottom || list.some((m) => m.mine))) box.scrollTop = box.scrollHeight;
+    S.chatReady = true;
   }
   function canGuess() {
     const r = S.room;
@@ -464,8 +480,9 @@
     const d = await roomApi('guess', { text });
     if (!d.ok) { $('playErr').textContent = d.error; return; }
     $('playErr').textContent = '';
-    if (d.result === 'correct') { toast('正解！ +' + d.room.myCorrect); confetti(40); }
-    else if (d.result === 'close') toast('おしい！', 'close');
+    if (d.result === 'correct') { toast('正解！ +' + d.room.myCorrect); confetti(40); sfx('correct'); }
+    else if (d.result === 'close') { toast('おしい！', 'close'); sfx('close'); }
+    else sfx('send');
     apply(d);
     inp.focus();
   });
