@@ -131,19 +131,30 @@ async function genTopics(env, count) {
 答えは topics の道具（tool）で返す。`;
   const user = `お題を${count}個作ってください。毎回ちがうものになるよう、よくある定番だけでなく少し意外なものもまぜてください。（乱数：${Math.random().toString(36).slice(2, 8)}）`;
   let list = [];
-  for (const model of [MODEL, FALLBACK_MODEL]) {
+  // 1回目：道具つき（おまかせ）→ 2回目：文章のJSON → 3回目：軽いモデル
+  for (const [model, useTool] of [[MODEL, true], [MODEL, false], [FALLBACK_MODEL, false]]) {
     try {
+      const body = { model, max_tokens: 3000, system, messages: [{ role: 'user', content: user }] };
+      if (useTool) { body.tools = [tool]; body.tool_choice = { type: 'auto' }; }
+      else body.system = system + '\n\n道具は使えません。次の形のJSONだけを書いてください（ほかの文字は書かない）：\n{"topics":[{"word":"きりん","reading":"きりん","aliases":["麒麟"]}]}';
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({ model, max_tokens: 3000, system, tools: [tool], tool_choice: { type: 'tool', name: 'topics' }, messages: [{ role: 'user', content: user }] })
+        body: JSON.stringify(body)
       });
       if (!res.ok) throw new Error('http ' + res.status);
       const d = await res.json();
       const use = (d.content || []).find((c) => c.type === 'tool_use' && c.input);
-      list = (use && Array.isArray(use.input.topics)) ? use.input.topics : [];
+      let input = use ? use.input : null;
+      if (!input) {
+        const text = (d.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+        const i = text.indexOf('{');
+        const j = text.lastIndexOf('}');
+        if (i >= 0 && j > i) { try { input = JSON.parse(text.slice(i, j + 1)); } catch (e) { input = null; } }
+      }
+      list = input && Array.isArray(input.topics) ? input.topics : [];
       if (list.length) break;
-    } catch (e) { console.log('oekaki topics error', model, e.message); }
+    } catch (e) { console.log('oekaki topics error', model, useTool ? 'tool' : 'text', e.message); }
   }
   const seen = new Set();
   const good = [];

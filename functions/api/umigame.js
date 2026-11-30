@@ -187,13 +187,28 @@ function pickJSON(text) {
   for (let j = text.indexOf('}', i); j > 0; j = text.indexOf('}', j + 1)) { try { return JSON.parse(text.slice(i, j + 1)); } catch (e) { /* 次の } まで */ } }
   return null;
 }
-async function callOnce(env, model, system, user, tool) {
+// 返事の形（道具が使えなかったときに、文章のJSONで返してもらうための見本）
+const FORMAT = {
+  answer: '{"answer":"はい","important":false,"comment":"いい質問！","found":[]}',
+  judge: '{"correct":false,"feedback":"…","found":[]}'
+};
+async function callOnce(env, model, system, user, tool, useTool) {
+  const body = { model, max_tokens: 1024, system, messages: [{ role: 'user', content: user }] };
+  // 道具をむりやり使わせる指定（tool_choice: tool）は、モデルの設定によってはエラーになるので「おまかせ」にする
+  if (useTool) { body.tools = [TOOLS[tool]]; body.tool_choice = { type: 'auto' }; }
+  else body.system = system + '\n\n道具は使えません。次の形のJSONだけを書いてください（ほかの文字は書かない）：\n' + FORMAT[tool];
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model, max_tokens: 1024, system, tools: [TOOLS[tool]], tool_choice: { type: 'tool', name: tool }, messages: [{ role: 'user', content: user }] })
+    body: JSON.stringify(body)
   });
-  if (!res.ok) { const e = new Error('http ' + res.status); e.status = res.status; throw e; }
+  if (!res.ok) {
+    let msg = '';
+    try { const e = await res.json(); msg = (e && e.error && e.error.message) || ''; } catch (e) { /* noop */ }
+    const err = new Error('http ' + res.status + (msg ? ' ' + msg.slice(0, 80) : ''));
+    err.status = res.status;
+    throw err;
+  }
   const d = await res.json();
   const use = (d.content || []).find((c) => c.type === 'tool_use' && c.input);
   if (use) return use.input;
@@ -201,14 +216,16 @@ async function callOnce(env, model, system, user, tool) {
   if (j) return j;
   throw new Error('format ' + (d.stop_reason || ''));
 }
+// 1回目：道具つき → 2回目：文章のJSON → 3回目：軽いモデル。キーのまちがい（401/403）だけは、くり返しても直らないのでやめる
 async function askAI(env, system, user, tool) {
   let last;
-  for (const [i, model] of [MODEL, FALLBACK_MODEL].entries()) {
-    try { return await callOnce(env, model, system, user, tool); } catch (e) {
+  const tries = [[MODEL, true], [MODEL, false], [FALLBACK_MODEL, false]];
+  for (const [model, useTool] of tries) {
+    try { return await callOnce(env, model, system, user, tool, useTool); } catch (e) {
       last = e;
-      console.log('umigame AI error', model, e.message);
-      if (e.status && e.status < 500 && e.status !== 429 && e.status !== 404) break;
-      if (i === 0) await new Promise((r) => setTimeout(r, 400));
+      console.log('umigame AI error', model, useTool ? 'tool' : 'text', e.message);
+      if (e.status === 401 || e.status === 403) break;
+      if (e.status === 429 || e.status >= 500) await new Promise((r) => setTimeout(r, 400));
     }
   }
   throw last;

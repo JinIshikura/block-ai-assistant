@@ -22,7 +22,7 @@ globalThis.fetch = async (url, init) => {
   aiSent = JSON.parse(init.body);
   const q = aiQueue.shift();
   if (q) return q();
-  return new Response(JSON.stringify({ content: [{ type: 'tool_use', name: aiSent.tool_choice.name, input: aiReply }] }), { status: 200 });
+  return new Response(JSON.stringify({ content: [{ type: 'tool_use', name: aiSent.tools ? aiSent.tools[0].name : '', input: aiReply }] }), { status: 200 });
 };
 const post = (fn, path, body, token) => fn({ request: new Request('https://x.pages.dev' + path, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}), body: JSON.stringify(body) }), env })
   .then(async (r) => Object.assign(await r.json(), { status: r.status }));
@@ -72,7 +72,7 @@ ok(r.ok && r.room.hostHints[1].sent && r.room.hints[0].text && r.events.some((e)
 aiReply = { answer: 'いいえ', important: false, comment: '別の角度から考えよう', found: [] };
 r = await U({ action: 'ask', word: W, question: '男は運動のために階段を使う？' }, S1);
 ok(r.ok && r.log.length === 1 && r.log[0].answer === 'いいえ' && r.log[0].mine, '質問にAIが答え、記録が返る');
-ok(aiSent.system.includes('背が低く') && aiSent.system.includes('真相のかけら') && aiSent.tool_choice.name === 'answer', 'AIには真相とかけらを渡す（ブラウザには渡さない）');
+ok(aiSent.system.includes('背が低く') && aiSent.system.includes('真相のかけら') && aiSent.tools[0].name === 'answer' && aiSent.tool_choice.type === 'auto', 'AIには真相とかけらを渡す（道具は強制しない。ブラウザには渡さない）');
 aiReply = { answer: 'はい', important: true, comment: '大事なポイント！', found: [1, 2, 3, 99] };
 r = await U({ action: 'ask', word: W, question: '男は背が低い？', since: r.log[0].id, evSince: 0 }, S1);
 const me1 = r.room.ranking.find((x) => x.me);
@@ -86,10 +86,16 @@ ok(!r.events.some((e) => e.kind === 'imp' || e.kind === 'first'), '一番乗り�
 r = await U({ action: 'state', word: W, since: 0 }, S2);
 ok(r.log.every((x) => x.name === 'ゆい'), '個人戦では、ほかの人の質問は見えない');
 
-aiQueue = [() => new Response('{}', { status: 529 })];
-aiReply = { answer: '関係ありません', important: false, comment: '別の角度で', found: [] };
+aiQueue = [() => new Response(JSON.stringify({ error: { message: 'tool_choice not supported' } }), { status: 400 }), () => new Response(JSON.stringify({ content: [{ type: 'text', text: '{"answer":"関係ありません","important":false,"comment":"x","found":[]}' }] }), { status: 200 })];
 r = await U({ action: 'ask', word: W, question: '男の服の色は？' }, S1);
-ok(r.ok && aiSent.model === 'claude-haiku-5-5', 'AIが混んでいて失敗しても、軽いモデルでもう一度ためす');
+ok(r.ok && !aiSent.tools && aiSent.system.includes('JSONだけ'), '道具つきで失敗（400）しても、文章のJSONでもう一度ためす');
+aiQueue = [() => new Response('{}', { status: 529 }), () => new Response('{}', { status: 529 })];
+aiReply = { answer: '関係ありません', important: false, comment: '別の角度で', found: [] };
+r = await U({ action: 'ask', word: W, question: '男のくつの色は？' }, S1);
+ok(r.ok && aiSent.model === 'claude-haiku-5-5', 'それでもだめなら、軽いモデルでためす');
+aiQueue = [() => new Response(JSON.stringify({ error: { message: 'invalid x-api-key' } }), { status: 401 })];
+r = await U({ action: 'ask', word: W, question: '男のかばんの色は？' }, S1);
+ok(!r.ok && /http 401 invalid x-api-key/.test(r.error), 'キーのまちがいはくり返さず、理由を画面に出す');
 aiQueue = [() => new Response(JSON.stringify({ content: [{ type: 'text', text: '{"answer":"はい","important":false,"comment":"x","found":[]}' }] }), { status: 200 })];
 r = await U({ action: 'ask', word: W, question: '雨の日は？' }, S1);
 ok(r.ok, 'AIが文章のJSONで返しても読める');
