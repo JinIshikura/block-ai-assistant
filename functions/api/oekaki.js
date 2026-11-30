@@ -47,10 +47,9 @@ export function check(topic, guess) {
   if (ts.some((t) => ([...t].length >= 3 && lev(g, t) <= 1) || ([...g].length >= 2 && t.startsWith(g) && [...t].length - [...g].length <= 1))) return 'close';
   return 'wrong';
 }
-// 当てる人に見せるヒント：文字数。時間の半分で最初の1文字、4分の3で最後の1文字
-export function mask(reading, ratio) {
-  const cs = [...reading];
-  return cs.map((c, i) => ((ratio >= 0.5 && i === 0) || (ratio >= 0.75 && cs.length >= 3 && i === cs.length - 1) ? c : '＿'));
+// 当てる人に見せるヒント：文字数は見せない。時間の半分をすぎたら、最初の1文字だけ教える
+export function firstHint(reading, ratio) {
+  return ratio >= 0.5 ? [...reading][0] : null;
 }
 // 描く順番：1人が laps 回ずつ描く。周ごとに順番をまぜ、同じ人が2回続かないようにする
 export function makeOrder(uids, laps) {
@@ -271,7 +270,7 @@ async function view(D, room, s, b) {
       state: room.state, roundStart: room.round_start || 0, roundEnd: room.round_end || 0, revealUntil: room.reveal_until || 0,
       host: room.host_name, isHost, observer, hostPlays: !!room.host_plays, isDrawer, invite: isHost ? room.invite || null : null, drawer: room.phase === 'playing' ? name(room.drawer_id) : '', nextDrawer: next ? name(next) : '',
       topic: showTopic ? t.word : null, reading: showTopic ? t.reading : null,
-      mask: t && !showTopic ? mask(t.reading, ratio) : null,
+      hidden: !!t && !showTopic, first: t && !showTopic ? firstHint(t.reading, ratio) : null,
       myCorrect: correct.has(s.id) ? correct.get(s.id) : null,
       correctCount: correct.size, players: players.map((x) => ({ name: x.name, role: x.role, me: x.uid === s.id }))
     },

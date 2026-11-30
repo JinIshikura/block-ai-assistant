@@ -332,9 +332,10 @@
       const lbl = r.phase === 'ended' || r.state === 'reveal' ? '答え' : r.isDrawer ? 'お題（あなただけに見えます）' : r.observer ? 'お題（先生）' : '正解！ お題は';
       box.appendChild(el('span', 'lbl', lbl));
       box.appendChild(el('span', 'word', r.topic));
-    } else if (r.mask) {
-      box.appendChild(el('span', 'lbl', 'お題（' + r.mask.length + '文字）'));
-      box.appendChild(el('span', 'mask', r.mask.join('')));
+    } else if (r.hidden) {
+      // 文字数は見せない。時間の半分をすぎたら最初の1文字だけ出る
+      box.appendChild(el('span', 'lbl', 'お題'));
+      box.appendChild(el('span', 'mask', r.first ? '「' + r.first + '」ではじまる' : '？？？'));
     }
   }
   function renderHost() {
@@ -407,7 +408,8 @@
       ov.appendChild(el('div', 'sub', r.nextDrawer ? '次は ' + r.nextDrawer + 'さんの番' : 'もうすぐ結果発表'));
     }
     updateComposer();
-    $('canvas').classList.toggle('can', canDraw());
+    $('stage').classList.toggle('can', canDraw());
+    if (!canDraw()) $('brush').hidden = true;
   }
   setInterval(tick, 200);
 
@@ -531,17 +533,37 @@
     const rect = cv.getBoundingClientRect();
     return [Math.round(((e.clientX - rect.left) / rect.width) * W), Math.round(((e.clientY - rect.top) / rect.height) * H)].map((v, i) => Math.max(0, Math.min(i ? H : W, v)));
   }
-  cv.addEventListener('pointerdown', (e) => {
+  // ペン・消しゴムの太さ（消しゴムはペンの2.5倍、最低16）
+  const penWidth = () => (S.eraser ? Math.max(16, Math.round(S.width * 2.5)) : S.width);
+  // 描く場所：キャンバスのまわりの余白から描きはじめても、キャンバスのはしに描けるようにする（ステージ全体で受けとる）
+  const stage = $('stage');
+  const brush = $('brush');
+  function showBrush(e) {
+    if (!canDraw()) { brush.hidden = true; return; }
+    const sr = stage.getBoundingClientRect();
+    const cr = cv.getBoundingClientRect();
+    const size = Math.max(6, (penWidth() * cr.width) / W);
+    const x = Math.max(cr.left, Math.min(cr.right, e.clientX));
+    const y = Math.max(cr.top, Math.min(cr.bottom, e.clientY));
+    brush.hidden = false;
+    brush.classList.toggle('erase', S.eraser);
+    brush.style.width = brush.style.height = size + 'px';
+    brush.style.left = (x - sr.left) + 'px';
+    brush.style.top = (y - sr.top) + 'px';
+  }
+  stage.addEventListener('pointerdown', (e) => {
     if (!canDraw()) return;
-    cv.setPointerCapture(e.pointerId);
+    stage.setPointerCapture(e.pointerId);
     const p = pos(e);
-    S.cur = { k: ++S.k, c: S.eraser ? '#ffffff' : S.color, w: S.eraser ? Math.max(24, S.width * 2) : S.width, p: [p] };
+    S.cur = { k: ++S.k, c: S.eraser ? '#ffffff' : S.color, w: penWidth(), p: [p] };
     S.strokes.push(S.cur);
     S.pend = [p];
     S.lastSent = null;
     line(S.cur.c, S.cur.w, [p]);
+    showBrush(e);
   });
-  cv.addEventListener('pointermove', (e) => {
+  stage.addEventListener('pointermove', (e) => {
+    showBrush(e);
     if (!S.cur) return;
     if (!canDraw()) { endStroke(); return; }
     const p = pos(e);
@@ -551,9 +573,10 @@
     S.pend.push(p);
     line(S.cur.c, S.cur.w, [l, p]);
   });
+  stage.addEventListener('pointerleave', () => { if (!S.cur) brush.hidden = true; });
   function endStroke() { if (!S.cur) return; flush(); S.cur = null; }
-  cv.addEventListener('pointerup', endStroke);
-  cv.addEventListener('pointercancel', endStroke);
+  stage.addEventListener('pointerup', endStroke);
+  stage.addEventListener('pointercancel', endStroke);
   function flush() {
     if (S.cur && S.pend.length) {
       const pts = S.lastSent ? [S.lastSent].concat(S.pend) : S.pend.slice();
@@ -613,7 +636,13 @@
     const r = S.room;
     $('tools').hidden = !(r && r.phase === 'playing' && r.isDrawer);
     [...$('colors').children].forEach((b, i) => b.classList.toggle('on', !S.eraser && COLORS[i] === S.color));
-    [...$('widths').children].forEach((b, i) => b.classList.toggle('on', WIDTHS[i] === S.width));
+    [...$('widths').children].forEach((b, i) => {
+      b.classList.toggle('on', WIDTHS[i] === S.width);
+      const sz = S.eraser ? Math.max(16, Math.round(WIDTHS[i] * 2.5)) : WIDTHS[i];
+      const dot = b.firstChild;
+      dot.style.width = dot.style.height = Math.min(30, sz + 2) + 'px';
+      dot.classList.toggle('erase', S.eraser);
+    });
     $('eraser').classList.toggle('on', S.eraser);
   }
 

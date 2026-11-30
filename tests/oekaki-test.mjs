@@ -1,6 +1,6 @@
 // おえかきあてっこ（/api/oekaki）のテスト：node --no-warnings tests/oekaki-test.mjs
 import { onRequestPost as auth } from '../functions/api/auth.js';
-import { onRequestPost as ok_, check, mask, points, ans } from '../functions/api/oekaki.js';
+import { onRequestPost as ok_, check, firstHint, points, ans } from '../functions/api/oekaki.js';
 import { makeD1 } from './d1-shim.mjs';
 const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.exitCode = 1; };
 const store = new Map();
@@ -20,7 +20,7 @@ const sql = (q, ...a) => MON._db.prepare(q).run(...a);
 const kirin = { word: 'きりん', reading: 'きりん', aliases: ['麒麟', 'ジラフ'] };
 ok(check(kirin, 'キリン') === 'correct' && check(kirin, '麒麟') === 'correct' && check(kirin, 'きりんさん') === 'correct' && check(kirin, ' きりん！') === 'correct', 'カタカナ・漢字・別名・「さん」つきでも正解');
 ok(check(kirin, 'きりむ') === 'close' && check(kirin, 'きり') === 'close' && check(kirin, 'ぞう') === 'wrong', '1文字ちがいは「おしい」、ちがうものは不正解');
-ok(mask('きりん', 0.2).join('') === '＿＿＿' && mask('きりん', 0.6).join('') === 'き＿＿' && mask('きりん', 0.8).join('') === 'き＿ん', 'ヒントは時間がたつと1文字ずつ出る');
+ok(firstHint('きりん', 0.2) === null && firstHint('きりん', 0.6) === 'き', 'ヒントは時間の半分をすぎたら最初の1文字だけ（文字数は出さない）');
 ok(points(90000, 90000) === 100 && points(45000, 90000) === 50 && points(0, 90000) === 10, '早く当てるほど高得点（最低10点）');
 ok(ans('ショウボウシャ') === 'しょうぼうしゃ', 'ひらがなにそろえて比べる');
 
@@ -59,7 +59,7 @@ r = await O({ action: 'state', word: W }, drawer);
 const T1 = JSON.parse(MON._db.prepare('SELECT topic_json FROM ok_rooms WHERE key = ?').get(W).topic_json);
 ok(r.room.isDrawer && r.room.topic === T1.word, '描く人にはお題が見える');
 r = await O({ action: 'state', word: W }, others[0]);
-ok(!r.room.topic && r.room.mask.length === [...T1.reading].length && !JSON.stringify(r).includes(T1.word), '当てる人にはお題は見えない（文字数だけ）');
+ok(!r.room.topic && r.room.hidden && !('mask' in r.room) && !r.room.reading && !JSON.stringify(r).includes(T1.word), '当てる人にはお題も文字数も見えない');
 r = await O({ action: 'guess', word: W, text: 'きりん' }, others[0]);
 ok(!r.ok, '準備の3秒は答えられない');
 sql('UPDATE ok_rooms SET round_start = ?, round_end = ? WHERE key = ?', Date.now() - 10000, Date.now() + 80000, W);
