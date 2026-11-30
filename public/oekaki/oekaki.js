@@ -176,7 +176,7 @@
     const btn = $('createForm').querySelector('.primary');
     btn.disabled = true;
     resetRoomState();
-    const d = await api('create', { word: $('createWord').value, seconds: Number($('seconds').value), hostPlays: $('hostPlays').checked, chatSince: -1 });
+    const d = await api('create', { word: $('createWord').value, seconds: Number($('seconds').value), laps: Number($('laps').value), hostPlays: $('hostPlays').checked, chatSince: -1 });
     btn.disabled = false;
     if (!d.ok) { $('createErr').textContent = d.error; return; }
     $('createErr').textContent = '';
@@ -274,7 +274,7 @@
     show('waiting');
     $('waitWord').textContent = r.word;
     const kids = r.players.filter((p) => p.role !== 'teacher' || r.hostPlays).length;
-    $('waitSub').textContent = '1ラウンド' + r.seconds + '秒 ・ 参加者' + kids + '人（全員が1回ずつ描きます）';
+    $('waitSub').textContent = '1ラウンド' + r.seconds + '秒 ・ 参加者' + kids + '人（全員が' + (r.laps || 1) + '回ずつ描きます。全' + kids * (r.laps || 1) + 'ラウンド）';
     const box = $('waitPlayers');
     box.textContent = '';
     r.players.forEach((p) => {

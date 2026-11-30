@@ -33,7 +33,7 @@ for (let i = 1; i <= 3; i++) S.push((await A({ action: 'login', id: 'kid' + i, p
 
 r = await O({ action: 'create', word: W }, S[0]);
 ok(r.status === 403, '生徒は部屋をつくれない');
-r = await O({ action: 'create', word: W, seconds: 90 }, T);
+r = await O({ action: 'create', word: W, seconds: 90, laps: 1 }, T);
 ok(r.ok && r.room.isHost && r.room.phase === 'waiting' && r.room.seconds === 90, '先生が部屋をつくれる（90秒）');
 await O({ action: 'join', word: W }, S[0]);
 r = await O({ action: 'start', word: W }, T);
@@ -47,16 +47,19 @@ ok(r.ok && r.room.phase === 'playing' && r.room.round === 1 && r.room.rounds ===
 ok(r.ranking.length === 3 && !r.ranking.some((x) => x.name === '先生'), '先生は順位に入らない（見守り）');
 const room = MON._db.prepare('SELECT * FROM ok_rooms WHERE key = ?').get(W);
 const topics = JSON.parse(room.topics_json);
-ok(topics.length === 9 && topics[0].word === 'きりん' && !topics.some((t) => t.reading === 'Hen'), 'AIのお題を使い、おかしなお題は予備のお題に入れかえる');
+ok(topics.length === 9 && topics.some((t) => t.word === 'きりん' || t.word === 'しょうぼうしゃ') && !topics.some((t) => t.reading === 'Hen'), 'AIのお題を使い、おかしなお題は使わない（予備のお題とまぜる）');
 
+// お題はばらばらに並ぶので、このテストでは1ラウンド目のお題を「きりん」に決めておく
+sql('UPDATE ok_rooms SET topic_json = ? WHERE key = ?', JSON.stringify({ word: 'きりん', reading: 'きりん', aliases: ['麒麟', 'ジラフ'] }), W);
 const order = JSON.parse(room.order_json);
 const tok = (uid) => S[Number(uid.slice(3)) - 1];
 const drawer = tok(order[0]);
 const others = S.filter((t) => t !== drawer);
 r = await O({ action: 'state', word: W }, drawer);
-ok(r.room.isDrawer && r.room.topic === 'きりん', '描く人にはお題が見える');
+const T1 = JSON.parse(MON._db.prepare('SELECT topic_json FROM ok_rooms WHERE key = ?').get(W).topic_json);
+ok(r.room.isDrawer && r.room.topic === T1.word, '描く人にはお題が見える');
 r = await O({ action: 'state', word: W }, others[0]);
-ok(!r.room.topic && r.room.mask.length === 3 && !JSON.stringify(r).includes('きりん'), '当てる人にはお題は見えない（文字数だけ）');
+ok(!r.room.topic && r.room.mask.length === [...T1.reading].length && !JSON.stringify(r).includes(T1.word), '当てる人にはお題は見えない（文字数だけ）');
 r = await O({ action: 'guess', word: W, text: 'きりん' }, others[0]);
 ok(!r.ok, '準備の3秒は答えられない');
 sql('UPDATE ok_rooms SET round_start = ?, round_end = ? WHERE key = ?', Date.now() - 10000, Date.now() + 80000, W);
@@ -127,7 +130,7 @@ ok(r.room.rounds === 4, 'とちゅうから入った人も、描く順番の最�
 const G = (body, guest) => ok_({ request: new Request('https://x.pages.dev/api/oekaki', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, guest ? { 'x-guest': guest } : {}), body: JSON.stringify(body) }), env }).then(async (x) => Object.assign(await x.json(), { status: x.status }));
 aiFail = false;
 const W3 = 'しょうたいのもり';
-r = await O({ action: 'create', word: W3, hostPlays: true }, T);
+r = await O({ action: 'create', word: W3, hostPlays: true, laps: 1 }, T);
 const inv = r.room.invite;
 ok(r.ok && /^[0-9a-f]{10}$/.test(inv) && !r.room.observer, '招待キーができる。「自分も参加」なら先生も遊べる');
 r = await G({ action: 'guestJoin', word: W3, key: 'nope', name: 'じろう' });
@@ -150,3 +153,31 @@ if (guesser) {
   r = await O({ action: 'guess', word: W3, text: 'てすと' }, T);
   ok(r.ok, '先生も答えられる（ゲストが描く番）');
 }
+
+// ---------------- 1人が描く回数（周回）
+import { makeOrder } from '../functions/api/oekaki.js';
+const ord = makeOrder(['a', 'b', 'c'], 3);
+ok(ord.length === 9 && ['a', 'b', 'c'].every((u) => ord.filter((x) => x === u).length === 3) && ord.every((u, i) => i === 0 || ord[i - 1] !== u), '3回ずつなら9ラウンド。同じ人が2回続けて描かない');
+const W5 = 'にしゅうのもり';
+r = await O({ action: 'create', word: W5, laps: 2 }, T);
+await O({ action: 'join', word: W5 }, S[0]);
+await O({ action: 'join', word: W5 }, S[1]);
+r = await O({ action: 'start', word: W5 }, T);
+ok(r.ok && r.room.laps === 2 && r.room.rounds === 4, '2人で2回ずつなら4ラウンド');
+
+// ---------------- 同じお題がくり返し出ない
+aiFail = false;
+const W6 = 'くりかえしのもり';
+await O({ action: 'create', word: W6, laps: 1 }, T);
+await O({ action: 'join', word: W6 }, S[0]);
+await O({ action: 'join', word: W6 }, S[1]);
+const seenAll = [];
+for (let g = 0; g < 4; g++) {
+  await O({ action: 'start', word: W6 }, T);
+  const row = MON._db.prepare('SELECT topics_json, order_json FROM ok_rooms WHERE key = ?').get(W6);
+  const n = JSON.parse(row.order_json).length;
+  seenAll.push(...JSON.parse(row.topics_json).slice(0, n).map((t) => t.reading));
+  await O({ action: 'end', word: W6 }, T);
+  await O({ action: 'again', word: W6 }, T);
+}
+ok(seenAll.length === 8 && new Set(seenAll).size === 8, '「もう一度」を4回しても、同じお題は出ない（AIが毎回同じお題を返しても）');

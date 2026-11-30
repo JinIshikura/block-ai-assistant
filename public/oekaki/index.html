@@ -52,6 +52,7 @@
     <div><h2>部屋をつくる <span class="tag">先生</span></h2><p class="hint">お題はスタートのときにAIが作ります。先生は見守り（お題が見えます）。</p></div>
     <form class="create-row" id="createForm" autocomplete="off">
       <label>あいことば<input class="word-input sm" id="createWord" maxlength="12" placeholder="ひらがな・漢字で2〜12文字" spellcheck="false"></label>
+      <label class="narrow">1人が描く回数<select id="laps"><option value="1">1回</option><option value="2" selected>2回</option><option value="3">3回</option></select></label>
       <label class="narrow">1ラウンドの時間<select id="seconds"><option value="60">60秒</option><option value="90" selected>90秒</option><option value="120">120秒</option></select></label>
       <label class="host-opt narrow"><input type="checkbox" id="hostPlays">自分も描く・当てる（テストプレイ向け）</label>
       <button class="ghost" type="button" id="diceBtn">おまかせ</button>

@@ -52,6 +52,16 @@ export function mask(reading, ratio) {
   const cs = [...reading];
   return cs.map((c, i) => ((ratio >= 0.5 && i === 0) || (ratio >= 0.75 && cs.length >= 3 && i === cs.length - 1) ? c : '＿'));
 }
+// 描く順番：1人が laps 回ずつ描く。周ごとに順番をまぜ、同じ人が2回続かないようにする
+export function makeOrder(uids, laps) {
+  const order = [];
+  for (let l = 0; l < laps; l++) {
+    const lap = shuffle(uids.slice());
+    if (order.length && lap.length > 1 && lap[0] === order[order.length - 1]) [lap[0], lap[1]] = [lap[1], lap[0]];
+    order.push(...lap);
+  }
+  return order;
+}
 export function points(remainMs, totalMs) {
   return Math.max(10, Math.round((100 * Math.max(0, remainMs)) / totalMs / 10) * 10);
 }
@@ -74,6 +84,8 @@ function db(env) {
       // あとから足した列（招待キー・先生も参加）。すでにあるときのエラーは気にしない
       await D.prepare('ALTER TABLE ok_rooms ADD COLUMN invite TEXT').run().catch(() => {});
       await D.prepare('ALTER TABLE ok_rooms ADD COLUMN host_plays INTEGER').run().catch(() => {});
+      await D.prepare('ALTER TABLE ok_rooms ADD COLUMN laps INTEGER').run().catch(() => {});
+      await D.prepare('ALTER TABLE ok_rooms ADD COLUMN used_json TEXT').run().catch(() => {});
       await guestTable(D);
     }).catch((e) => { ready = null; throw e; });
   }
@@ -89,6 +101,7 @@ async function getRoom(D, n) {
   if (!r || Date.now() - r.created > ROOM_TTL) return null;
   r.order = JSON.parse(r.order_json || '[]');
   r.topics = JSON.parse(r.topics_json || '[]');
+  r.used = JSON.parse(r.used_json || '[]');
   r.topic = r.topic_json ? JSON.parse(r.topic_json) : null;
   return r;
 }
@@ -116,7 +129,10 @@ async function ensurePlayer(D, room, s) {
 }
 
 // ---------------------------------------------------------------- お題（AI）
-async function genTopics(env, count) {
+// お題を作る：AIのお題と予備のお題をまぜて、ばらばらに並べる。この部屋で一度出たお題（avoid）は使わない
+//  （AIは毎回にた並びのお題を作りがちなので、AIだけにたよると、同じお題がくり返し出てしまう）
+async function genTopics(env, count, avoid) {
+  avoid = new Set((avoid || []).map((x) => normWord(x)));
   const tool = {
     name: 'topics', description: 'お絵かきのお題',
     input_schema: { type: 'object', properties: { topics: { type: 'array', items: { type: 'object', properties: { word: { type: 'string' }, reading: { type: 'string' }, aliases: { type: 'array', items: { type: 'string' } } }, required: ['word', 'reading', 'aliases'] } } }, required: ['topics'] }
@@ -129,12 +145,15 @@ async function genTopics(env, count) {
 - reading：ひらがなの読み（カタカナ語も ひらがな にする。のばす音は「ー」）
 - aliases：同じものを指す別の言い方（漢字の書き方・別名）。なければ []
 答えは topics の道具（tool）で返す。`;
-  const user = `お題を${count}個作ってください。毎回ちがうものになるよう、よくある定番だけでなく少し意外なものもまぜてください。（乱数：${Math.random().toString(36).slice(2, 8)}）`;
+  const ask = Math.min(40, Math.max(20, count * 2));
+  const avoidText = avoid.size ? `\n次のお題はもう出たので、使わないでください：${[...avoid].slice(-80).join('、')}` : '';
+  const genres = shuffle(['動物', '海の生き物', '虫', '果物', '野菜', '料理', 'おかし', '乗り物', '家の中の物', '文房具', '服', '天気', '自然', '植物', 'スポーツ', '遊び', '楽器', '仕事', '行事', '建物', 'おとぎ話']).slice(0, 6).join('・');
+  const user = `お題を${ask}個作ってください。今回は特に「${genres}」から多めに。定番だけでなく、少し意外なものもまぜてください。${avoidText}（乱数：${Math.random().toString(36).slice(2, 8)}）`;
   let list = [];
   // 1回目：道具つき（おまかせ）→ 2回目：文章のJSON → 3回目：軽いモデル
   for (const [model, useTool] of [[MODEL, true], [MODEL, false], [FALLBACK_MODEL, false]]) {
     try {
-      const body = { model, max_tokens: 3000, system, messages: [{ role: 'user', content: user }] };
+      const body = { model, max_tokens: 4000, system, messages: [{ role: 'user', content: user }] };
       if (useTool) { body.tools = [tool]; body.tool_choice = { type: 'auto' }; }
       else body.system = system + '\n\n道具は使えません。次の形のJSONだけを書いてください（ほかの文字は書かない）：\n{"topics":[{"word":"きりん","reading":"きりん","aliases":["麒麟"]}]}';
       const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -161,12 +180,20 @@ async function genTopics(env, count) {
   for (const t of list) {
     const reading = normWord(t && t.reading);
     const word = String((t && t.word) || '').trim().slice(0, 20);
-    if (!word || !/^[ぁ-ゖー]{2,10}$/.test(reading) || seen.has(reading)) continue;
+    if (!word || !/^[ぁ-ゖー]{2,10}$/.test(reading) || seen.has(reading) || avoid.has(reading)) continue;
     seen.add(reading);
     good.push({ word, reading, aliases: (Array.isArray(t.aliases) ? t.aliases : []).map((x) => String(x).slice(0, 20)).slice(0, 6) });
   }
-  for (const t of shuffle(FALLBACK_TOPICS.slice())) { if (good.length >= count) break; if (!seen.has(t.reading)) { seen.add(t.reading); good.push(t); } }
-  return good.slice(0, count);
+  const extra = shuffle(FALLBACK_TOPICS.filter((t) => !seen.has(t.reading) && !avoid.has(t.reading)));
+  // AIのお題を6割くらい、予備のお題を4割くらいまぜる（AIが少ないときは予備でうめる）
+  const fromAi = shuffle(good).slice(0, Math.ceil(count * 0.6));
+  let pool = fromAi.concat(extra.slice(0, count - fromAi.length));
+  if (pool.length < count) {
+    // それでも足りない（ほとんど出つくした）ときは、出たお題も使う
+    const used = new Set(pool.map((t) => t.reading));
+    pool = pool.concat(shuffle(FALLBACK_TOPICS.filter((t) => !used.has(t.reading))).slice(0, count - pool.length));
+  }
+  return shuffle(pool).slice(0, count);
 }
 
 // ---------------------------------------------------------------- ラウンドを進める
@@ -240,7 +267,7 @@ async function view(D, room, s, b) {
   return {
     ok: true, now,
     room: {
-      word: room.word, rid: room.rid, phase: room.phase, seconds: room.seconds, round: room.round || 0, rounds: room.order.length,
+      word: room.word, rid: room.rid, phase: room.phase, seconds: room.seconds, laps: room.laps || 1, round: room.round || 0, rounds: room.order.length,
       state: room.state, roundStart: room.round_start || 0, roundEnd: room.round_end || 0, revealUntil: room.reveal_until || 0,
       host: room.host_name, isHost, observer, hostPlays: !!room.host_plays, isDrawer, invite: isHost ? room.invite || null : null, drawer: room.phase === 'playing' ? name(room.drawer_id) : '', nextDrawer: next ? name(next) : '',
       topic: showTopic ? t.word : null, reading: showTopic ? t.reading : null,
@@ -301,9 +328,9 @@ export async function onRequestPost({ request, env }) {
     const old = await getRoom(D, n);
     if (old && old.phase !== 'ended' && old.host_id !== s.id) return fail('そのあいことばは、いま使われています。別のあいことばにしてね', 409);
     await cleanup(D).catch(() => {});
-    const room = { key: n, rid: newRid(), word: String(b.word).normalize('NFKC').replace(/\s+/g, '').slice(0, 12), host_id: s.id, host_name: String(s.name || '先生'), phase: 'waiting', seconds: [60, 90, 120].includes(Number(b.seconds)) ? Number(b.seconds) : SECONDS, round: 0, order: [], topics: [], topic: null, state: 'waiting', created: Date.now(), invite: newInvite(), host_plays: b.hostPlays ? 1 : 0 };
-    await run(D, "INSERT OR REPLACE INTO ok_rooms (key, rid, word, host_id, host_name, phase, seconds, round, order_json, topics_json, drawer_id, topic_json, state, round_start, round_end, reveal_until, created, invite, host_plays) VALUES (?, ?, ?, ?, ?, 'waiting', ?, 0, '[]', '[]', '', NULL, 'waiting', 0, 0, 0, ?, ?, ?)",
-      room.key, room.rid, room.word, room.host_id, room.host_name, room.seconds, room.created, room.invite, room.host_plays);
+    const room = { key: n, rid: newRid(), word: String(b.word).normalize('NFKC').replace(/\s+/g, '').slice(0, 12), host_id: s.id, host_name: String(s.name || '先生'), phase: 'waiting', seconds: [60, 90, 120].includes(Number(b.seconds)) ? Number(b.seconds) : SECONDS, round: 0, order: [], topics: [], topic: null, state: 'waiting', created: Date.now(), invite: newInvite(), host_plays: b.hostPlays ? 1 : 0, laps: Math.max(1, Math.min(3, Number(b.laps) || 2)) };
+    await run(D, "INSERT OR REPLACE INTO ok_rooms (key, rid, word, host_id, host_name, phase, seconds, round, order_json, topics_json, drawer_id, topic_json, state, round_start, round_end, reveal_until, created, invite, host_plays, laps) VALUES (?, ?, ?, ?, ?, 'waiting', ?, 0, '[]', '[]', '', NULL, 'waiting', 0, 0, 0, ?, ?, ?, ?)",
+      room.key, room.rid, room.word, room.host_id, room.host_name, room.seconds, room.created, room.invite, room.host_plays, room.laps);
     await ensurePlayer(D, room, s);
     return json(await view(D, room, s, b));
   }
@@ -318,14 +345,17 @@ export async function onRequestPost({ request, env }) {
   if (action === 'start') {
     if (!host) return fail('スタートできるのは、部屋をつくった先生だけです', 403);
     if (room.phase !== 'waiting') return fail('もう始まっています');
-    const order = shuffle((await all(D, 'SELECT uid FROM ok_players WHERE rid = ? ORDER BY joined', room.rid)).map((x) => x.uid).filter((u) => !watching(room, u)));
-    if (order.length < 2) return fail('2人以上そろってからスタートしてね');
+    const uids = (await all(D, 'SELECT uid FROM ok_players WHERE rid = ? ORDER BY joined', room.rid)).map((x) => x.uid).filter((u) => !watching(room, u));
+    if (uids.length < 2) return fail('2人以上そろってからスタートしてね');
+    const order = makeOrder(uids, room.laps || 1);
     if (!env.ANTHROPIC_API_KEY) return fail('AIの準備ができていません', 503);
-    const topics = await genTopics(env, order.length + 6);
-    const ch = await run(D, "UPDATE ok_rooms SET phase = 'playing', order_json = ?, topics_json = ?, state = 'start' WHERE key = ? AND phase = 'waiting'", JSON.stringify(order), JSON.stringify(topics), n);
+    const topics = await genTopics(env, Math.min(60, order.length + 6), room.used);
+    // 出たお題をおぼえておく（「もう一度」でも同じお題が出ないように。新しい順に200こまで）
+    const used = room.used.concat(topics.slice(0, order.length).map((t) => t.reading)).slice(-200);
+    const ch = await run(D, "UPDATE ok_rooms SET phase = 'playing', order_json = ?, topics_json = ?, used_json = ?, state = 'start' WHERE key = ? AND phase = 'waiting'", JSON.stringify(order), JSON.stringify(topics), JSON.stringify(used), n);
     if (!ch) return fail('もう始まっています');
     Object.assign(room, { phase: 'playing', order, topics, state: 'start', round: 0 });
-    await sys(D, room, 'ゲームスタート！ 全員が順番に描きます');
+    await sys(D, room, `ゲームスタート！ 全員が${room.laps || 1}回ずつ、順番に描きます`);
     await beginRound(D, room, 0, 0, 'start');
     return json(await view(D, room, s, b));
   }
