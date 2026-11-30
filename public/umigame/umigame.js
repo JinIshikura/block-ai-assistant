@@ -258,6 +258,7 @@
       if (changed) { applyLogs(d, true); }
     }
     applyLogs(d);
+    if (S.room && S.room.rid === room.rid && !S.room.allDone && room.allDone && room.phase === 'playing') toast('全員正解！ みんなの質問と答えが見られるよ');
     S.room = room;
     $('roomTag').hidden = false;
     $('roomTag').textContent = 'あいことば：' + room.word;
@@ -364,6 +365,7 @@
     $('pStory').textContent = r.problem.story || '';
     $('hostBox').hidden = !r.isHost;
     $('inviteCopy2').hidden = !r.invite || r.phase === 'ended';
+    $('allLogBtn2').hidden = !r.canSeeAll;
     $('endBtn').hidden = r.phase !== 'playing';
     $('nextBox').hidden = r.phase !== 'ended';
     renderTeamBand();
@@ -609,7 +611,58 @@
       $('resSub').textContent = '真相はこちら';
     }
     $('resTruth').textContent = r.truth;
+    $('allLogBtn').hidden = !r.canSeeAll;
   }
+  // ------------------------------------------------------------ みんなの質問と答え
+  async function openAllLogs() {
+    const d = await roomApi('logs');
+    if (!d.ok) { $('playErr').textContent = d.error; return; }
+    S.allLogs = d;
+    const mine = d.groups.findIndex((g) => g.me);
+    S.allPick = mine >= 0 ? mine : 0;
+    renderAllLogs();
+    $('allLogs').hidden = false;
+  }
+  function renderAllLogs() {
+    const d = S.allLogs;
+    const tabs = $('allTabs');
+    tabs.textContent = '';
+    d.groups.forEach((g, i) => {
+      const b = el('button', 'wt' + (i === S.allPick ? ' on' : ''));
+      b.type = 'button';
+      if (g.color) { const dot = el('span', 'tdot'); dot.style.background = g.color; b.appendChild(dot); }
+      b.appendChild(document.createTextNode((g.rank ? g.rank + '位 ' : '') + g.name + (g.me ? '（自分）' : '')));
+      b.appendChild(el('small', '', g.done ? fmt(g.done.time, true) : g.progress + '%'));
+      b.addEventListener('click', () => { S.allPick = i; renderAllLogs(); });
+      tabs.appendChild(b);
+    });
+    const g = d.groups[S.allPick];
+    const box = $('allLog');
+    box.textContent = '';
+    if (!g) return;
+    const team = !!g.members;
+    box.appendChild(el('div', 'all-sum', (team ? 'メンバー：' + (g.members.join('・') || 'なし') + ' ・ ' : '') + (g.done ? '正解 ' + fmt(g.done.time, true) + ' ・ ' : '') + '質問' + g.log.filter((x) => x.kind === 'q').length + '回'));
+    if (!g.log.length) { const e = el('div', 'log-empty'); e.appendChild(el('p', '', 'まだ質問していません')); box.appendChild(e); }
+    let qn = 0;
+    let gn = 0;
+    g.log.forEach((m) => {
+      const w = el('div', 'msg q mate' + (m.kind === 'g' ? ' guess' : ''));
+      if (team) w.appendChild(el('div', 'who-name', m.name));
+      w.appendChild(el('div', 'bubble', (m.kind === 'g' ? '答え：' : '') + m.text));
+      w.appendChild(el('div', 'meta', (m.kind === 'q' ? 'Q' + (++qn) : '回答' + (++gn)) + ' ・ ' + (d.startAt ? fmt(m.at - d.startAt) : '')));
+      box.appendChild(w);
+      if (m.kind === 'q') box.appendChild(aEl(m));
+      else box.appendChild(jEl(m));
+    });
+    box.scrollTop = 0;
+  }
+  const closeAll = () => { $('allLogs').hidden = true; };
+  $('allLogBtn').addEventListener('click', openAllLogs);
+  $('allLogBtn2').addEventListener('click', openAllLogs);
+  $('allLogsClose').addEventListener('click', closeAll);
+  $('allLogs').addEventListener('click', (e) => { if (e.target === $('allLogs')) closeAll(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAll(); });
+
   $('resLog').addEventListener('click', () => { S.flags.hideResult = true; saveFlags(); renderPlay(); });
 
   // ------------------------------------------------------------ タイマー・カウントダウン

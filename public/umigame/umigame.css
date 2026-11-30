@@ -279,3 +279,17 @@ h1,h2,h3{margin:0}
 .host-opt{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink2);font-weight:700;cursor:pointer}
 .host-opt input{width:18px;height:18px;accent-color:var(--ink)}
 .ghost.sound{min-height:38px;padding:0 14px;font-size:14px}
+
+/* みんなの質問と答え */
+.res-btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.modal{position:fixed;inset:0;background:rgba(13,27,42,.45);z-index:40;display:flex;align-items:center;justify-content:center;padding:32px}
+.modal-card{width:min(920px,100%);height:min(86vh,900px);display:flex;flex-direction:column;overflow:hidden}
+.modal-head{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+.modal-head h2{font-family:var(--mincho);font-weight:800;font-size:22px}
+.who-tabs{display:flex;gap:6px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:#FBFAF7}
+.wt{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:5px 14px;font-weight:700;cursor:pointer;font-size:14px;display:inline-flex;align-items:center;gap:6px}
+.wt.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.wt small{font-weight:500;opacity:.85;font-family:var(--mono);font-size:12px}
+.wt .tdot{width:10px;height:10px;border-radius:3px}
+.all-log{flex:1}
+.all-sum{align-self:center;font-size:13px;color:var(--ink2);background:#F1EEE6;border-radius:999px;padding:3px 14px}

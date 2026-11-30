@@ -117,8 +117,14 @@ r = await U({ action: 'ask', word: W, question: 'まだ聞ける？' }, S1);
 ok(!r.ok, '正解したあとは質問できない');
 r = await U({ action: 'state', word: W }, S2);
 ok(!r.room.truth, 'ほかの人には真相は見えない');
+r = await U({ action: 'logs', word: W }, S1);
+ok(r.status === 403 && /全員が正解/.test(r.error), 'まだ正解していない人がいるうちは、みんなの記録は見られない');
 r = await U({ action: 'end', word: W }, T);
 ok(r.ok && r.room.phase === 'ended' && r.room.truth, '先生が終わりにすると、全員に真相が見える');
+r = await U({ action: 'logs', word: W }, S2);
+const mineG = r.groups && r.groups.find((x) => x.name === 'はると');
+ok(r.ok && r.groups.length >= 2 && mineG && mineG.log.some((x) => x.kind === 'q' && x.text === '男は背が低い？') && mineG.log.some((x) => x.kind === 'g' && x.ok), '終わったあとは、ほかの人の質問と答えも見られる');
+ok(!JSON.stringify(r).includes('u:kids') && !JSON.stringify(r).includes('scope'), '記録のまとまりの番号（ID）はブラウザに送らない');
 r = await U({ action: 'guess', word: W, guess: 'ああああああ' }, S2);
 ok(!r.ok, '終わったあとは答えられない');
 
@@ -209,3 +215,8 @@ ok(r.log.length === 1 && r.log[0].name === 'はると', 'みんなの質問と�
 aiReply = { correct: true, feedback: '正解！', found: [] };
 r = await U({ action: 'guess', word: W4, guess: 'ボールを真上に投げた', evSince: 0 }, S2);
 ok(r.room.me.done && r.events.some((e) => e.text.includes('みんなで正解')), 'だれかが正解すると「みんなで正解！」');
+
+r = await U({ action: 'state', word: W4 }, S1);
+ok(r.room.allDone && r.room.canSeeAll, '全員（全チーム）が正解すると、みんなの記録が見られるようになる');
+r = await U({ action: 'logs', word: W4 }, S1);
+ok(r.ok && r.groups.length === 1 && r.groups[0].log.length === 2, '協力モードでも、みんなの記録が見られる');

@@ -104,6 +104,8 @@ async function ensurePlayer(D, room, s) {
 }
 
 // ---------------------------------------------------------------- 画面に渡す形
+// 記録のまとまり（scope）を、ブラウザに送らない形でつけておく（JSONには出ない）
+const hide = (o, scope) => Object.defineProperty(o, 'scope', { value: scope, enumerable: false });
 async function view(D, room, s, b) {
   const p = findProblem(room.problem);
   const M = p ? p.steps.length : 1;
@@ -125,18 +127,18 @@ async function view(D, room, s, b) {
     for (let t = 0; t < room.teams; t++) {
       const tr = trows[t] || {};
       const done = tr.done_time != null ? { time: tr.done_time, by: tr.done_by, questions: tr.done_q, guesses: tr.done_g, hints: tr.done_h } : null;
-      ranking.push({
+      ranking.push(hide({
         team: t, name: teamName(t, room), color: TEAMS[t] ? TEAMS[t][1] : '#334155',
         members: players.filter((x) => x.team === t).map((x) => ({ name: x.name, me: x.uid === s.id })),
         me: !!me && me.team === t, progress: prog('t:' + t, !!done), questions: qs['t:' + t] || 0, done
-      });
+      }, 't:' + t));
       if (me && me.team === t) myDone = done;
     }
   } else {
     ranking = players.map((x) => {
       const done = x.done_time != null ? { time: x.done_time, questions: x.done_q, guesses: x.done_g, hints: x.done_h } : null;
       if (x.uid === s.id) myDone = done;
-      return { name: x.name, role: x.role, me: x.uid === s.id, progress: prog('u:' + x.uid, !!done), questions: qs['u:' + x.uid] || 0, done };
+      return hide({ name: x.name, role: x.role, me: x.uid === s.id, progress: prog('u:' + x.uid, !!done), questions: qs['u:' + x.uid] || 0, done }, 'u:' + x.uid);
     });
   }
   ranking.forEach((x, i) => { x.order = i; });
@@ -147,6 +149,9 @@ async function view(D, room, s, b) {
   });
   let rank = 0;
   ranking.forEach((x) => { if (x.done) x.rank = ++rank; delete x.order; });
+  // 全員（全チーム）が正解したか：だれもいないチームは数えない
+  const active = room.mode === 'team' ? ranking.filter((x) => x.members.length) : ranking;
+  const allDone = active.length > 0 && active.every((x) => x.done);
 
   const isHost = room.host_id === s.id;
   const out = {
@@ -160,7 +165,9 @@ async function view(D, room, s, b) {
     hints: room.hints.filter((l) => p && p.hints[l - 1]).map((l) => ({ level: l, text: p.hints[l - 1] })),
     // 先生には、ヒントの中身は見せない（何番を送ったかだけ）
     hostHints: isHost && p ? p.hints.map((_, i) => ({ level: i + 1, sent: room.hints.includes(i + 1) })) : null,
-    invite: isHost ? room.invite || null : null
+    invite: isHost ? room.invite || null : null,
+    // みんなの質問と答えを見られるのは、全員が正解したか、先生が終わりにしたあと
+    allDone, canSeeAll: room.phase === 'ended' || allDone
   };
   const since = Math.max(0, Number(b && b.since) || 0);
   const log = myScope ? await all(D, 'SELECT * FROM ug_log WHERE rid = ? AND scope = ? AND id > ? ORDER BY id LIMIT 300', room.rid, myScope, since) : [];
@@ -368,6 +375,21 @@ export async function onRequestPost({ request, env }) {
 
   if (action === 'join') { await ensurePlayer(D, room, s); return reply(room); }
   if (action === 'state') return reply(room);
+
+  // みんなの質問と答え（全員が正解したか、終わったあとだけ）
+  if (action === 'logs') {
+    const v = await view(D, room, s, {});
+    if (!v.room.canSeeAll) return fail('みんなの記録は、全員が正解するか、先生が終わりにしたあとに見られます', 403);
+    const rows = await all(D, 'SELECT * FROM ug_log WHERE rid = ? ORDER BY id LIMIT 3000', room.rid);
+    const groups = v.room.ranking.map((x) => {
+      const scope = x.scope;
+      return {
+        name: x.name, color: x.color || null, members: x.members ? x.members.map((m) => m.name) : null, me: x.me, rank: x.rank || null, done: x.done, progress: x.progress,
+        log: rows.filter((r) => r.scope === scope).map((r) => ({ name: r.name, kind: r.kind, text: r.text, answer: r.answer, important: !!r.important, comment: r.comment, ok: !!r.ok, at: r.at }))
+      };
+    });
+    return json({ ok: true, startAt: room.start_at, groups });
+  }
 
   if (action === 'start') {
     if (!host) return fail('スタートの合図は、部屋をつくった先生が出します', 403);

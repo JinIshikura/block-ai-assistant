@@ -162,7 +162,10 @@
           <h3>真相</h3>
           <p id="resTruth"></p>
         </div>
-        <button class="ghost" type="button" id="resLog">質問の記録を見る</button>
+        <div class="res-btns">
+          <button class="primary" type="button" id="allLogBtn" hidden>みんなの質問と答えを見る</button>
+          <button class="ghost" type="button" id="resLog">自分の記録にもどる</button>
+        </div>
       </div>
     </div>
   </section>
@@ -184,6 +187,7 @@
         <p class="hs-title">ヒントを全員に送る <small>（中身は生徒の画面にだけ出ます）</small></p>
         <div id="hintBtns"></div>
       </div>
+      <button class="ghost" type="button" id="allLogBtn2" hidden>みんなの質問と答えを見る</button>
       <button class="danger" type="button" id="endBtn">終わりにして真相を見せる</button>
       <div class="change" id="nextBox" hidden><select id="nextSelect"></select><button class="primary" type="button" id="nextBtn">この問題で次へ</button></div>
     </div>
@@ -191,6 +195,14 @@
 </main>
 
 <div class="count" id="count" hidden><div class="count-n" id="countN">3</div><p>問題が開きます</p></div>
+<!-- みんなの質問と答え（全員が正解したか、終わったあと） -->
+<div class="modal" id="allLogs" hidden>
+  <div class="modal-card card" role="dialog" aria-labelledby="allLogsTitle">
+    <div class="modal-head"><h2 id="allLogsTitle">みんなの質問と答え</h2><button class="ghost" type="button" id="allLogsClose">閉じる</button></div>
+    <div class="who-tabs" id="allTabs"></div>
+    <div class="log all-log" id="allLog"></div>
+  </div>
+</div>
 <div class="boot" id="boot"><p id="bootMsg">読みこみ中…</p></div>
 <div class="confetti" id="confetti" aria-hidden="true"></div>
 <div class="danmaku" id="danmaku" aria-live="polite"></div>
