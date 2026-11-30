@@ -69,7 +69,7 @@
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     return noiseBuf;
   }
-  const PEN_VOL = 0.035;
+  const PEN_VOL = 0.018;
   let pen = null;
   const penApi = {
     start(erase) {
@@ -121,7 +121,7 @@
     const t = c.currentTime;
     const dur = 0.12 + Math.random() * 0.1;
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.018, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.01, t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(f); f.connect(g); g.connect(c.destination);
     src.start(t, Math.random());
