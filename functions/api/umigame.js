@@ -316,7 +316,7 @@ export async function onRequestPost({ request, env }) {
 
   if (action === 'problems') {
     if (!isTeacher) return fail('部屋をつくれるのは先生だけです', 403);
-    return json({ ok: true, problems: PROBLEMS.map((p) => publicProblem(p, true)), maxTeams: TEAMS.length });
+    return json({ ok: true, problems: PROBLEMS.slice().sort((x, y) => x.level - y.level).map((p) => publicProblem(p, true)), maxTeams: TEAMS.length });
   }
 
   const n = normWord(b.word);
