@@ -492,9 +492,20 @@
   }
 
   // ------------------------------------------------------------ 記録
+  // 記録の表示：中身が変わったときだけ作りなおす。上を読んでいるときは、その位置のままにする
+  //  （一番下を見ているとき・自分が送ったときだけ、一番下へ動かす）
+  let logSig = '';
+  let stickBottom = false;
   function renderLog() {
     const r = S.room;
     const log = $('log');
+    const sig = [S.rid, r.me.observer ? 'f' + S.feed.length : S.log.length + ':' + (S.log.length ? S.log[S.log.length - 1].id : 0), S.pending ? 'p' : '', r.truth && S.flags.hideResult ? 't' : ''].join('|');
+    if (sig === logSig && log.childNodes.length) return;
+    logSig = sig;
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    const keepTop = log.scrollTop;
+    const toBottom = atBottom || stickBottom;
+    stickBottom = false;
     log.textContent = '';
     if (r.me.observer) {
       // 見守りの先生：知らせの一覧
@@ -507,7 +518,7 @@
         f.appendChild(it);
       });
       log.appendChild(f);
-      log.scrollTop = log.scrollHeight;
+      log.scrollTop = toBottom ? log.scrollHeight : keepTop;
       return;
     }
     if (!S.log.length && !S.pending) {
@@ -538,7 +549,7 @@
       t.appendChild(el('p', '', r.truth));
       log.appendChild(t);
     }
-    log.scrollTop = log.scrollHeight;
+    log.scrollTop = toBottom ? log.scrollHeight : keepTop;
   }
   function qEl(m, tag) {
     const team = S.room.mode === 'team';
@@ -653,11 +664,13 @@
     const mode = S.mode;
     S.busy = true;
     S.pending = { kind: mode === 'ask' ? 'q' : 'g', text, at: now() };
+    stickBottom = true;
     inp.value = ''; grow();
     updateComposer(); renderLog();
     const d = await roomApi(mode, mode === 'ask' ? { question: text } : { guess: text });
     S.busy = false;
     S.pending = null;
+    stickBottom = true;
     if (!d.ok) {
       inp.value = text; grow();
       $('playErr').textContent = d.error || '送れませんでした';
