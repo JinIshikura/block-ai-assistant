@@ -59,10 +59,81 @@
     fanfare: () => seq([[523, 0, 0.12], [523, 0.14, 0.12], [523, 0.28, 0.12], [659, 0.42, 0.25], [784, 0.7, 0.7]], { type: 'square', vol: 0.06 }) // 結果発表
   };
 
+  // 描く音：えんぴつで紙をこするような小さな音（ザラザラした音を高い音だけにしぼって使う）
+  //  pen.start(消しゴムなら true) → pen.move(速さ 0〜1) → pen.end()。目立たないよう、とても小さい音にする
+  let noiseBuf = null;
+  function noise(c) {
+    if (noiseBuf) return noiseBuf;
+    noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return noiseBuf;
+  }
+  const PEN_VOL = 0.035;
+  let pen = null;
+  const penApi = {
+    start(erase) {
+      if (muted) return;
+      const c = ac();
+      if (!c) return;
+      this.end();
+      const src = c.createBufferSource();
+      src.buffer = noise(c);
+      src.loop = true;
+      const f = c.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = erase ? 900 : 3200;
+      f.Q.value = erase ? 0.8 : 1.4;
+      const g = c.createGain();
+      g.gain.value = 0;
+      src.connect(f); f.connect(g); g.connect(c.destination);
+      src.start();
+      pen = { src, g, c, erase };
+    },
+    move(speed) {
+      if (!pen) return;
+      const v = Math.min(1, Math.max(0, speed)) * PEN_VOL * (pen.erase ? 1.3 : 1);
+      pen.g.gain.setTargetAtTime(v, pen.c.currentTime, 0.03);
+      // 動きが止まったら、すぐ静かにする
+      clearTimeout(pen.quiet);
+      pen.quiet = setTimeout(() => { if (pen) pen.g.gain.setTargetAtTime(0, pen.c.currentTime, 0.04); }, 90);
+    },
+    end() {
+      if (!pen) return;
+      const p = pen;
+      pen = null;
+      clearTimeout(p.quiet);
+      p.g.gain.setTargetAtTime(0, p.c.currentTime, 0.03);
+      setTimeout(() => { try { p.src.stop(); } catch (e) { /* noop */ } }, 200);
+    }
+  };
+  // 見ている人用：線が届いたときの、ごく短い「シャッ」
+  function scratch() {
+    const c = ac();
+    if (!c) return;
+    const src = c.createBufferSource();
+    src.buffer = noise(c);
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 3000;
+    f.Q.value = 1.2;
+    const g = c.createGain();
+    const t = c.currentTime;
+    const dur = 0.12 + Math.random() * 0.1;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.018, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(c.destination);
+    src.start(t, Math.random());
+    src.stop(t + dur + 0.02);
+  }
+  SOUNDS.scratch = scratch;
+
   window.Sfx = {
+    pen: penApi,
     play(name) { if (muted || !SOUNDS[name]) return; try { SOUNDS[name](); } catch (e) { /* 音が出せないときは何もしない */ } },
     get muted() { return muted; },
-    toggle() { muted = !muted; try { localStorage.setItem('sfx:muted', muted ? '1' : '0'); } catch (e) { /* noop */ } if (!muted) this.play('send'); return muted; },
+    toggle() { muted = !muted; if (muted) penApi.end(); try { localStorage.setItem('sfx:muted', muted ? '1' : '0'); } catch (e) { /* noop */ } if (!muted) this.play('send'); return muted; },
     // ボタンを「音あり／音なし」の切りかえにする
     bind(btn) {
       const draw = () => { btn.textContent = muted ? '🔇 音なし' : '🔊 音あり'; btn.setAttribute('aria-pressed', String(!muted)); };

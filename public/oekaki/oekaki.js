@@ -234,6 +234,10 @@
         redraw();
       } else if (!r.isDrawer) {
         if (fresh.every((x) => x.op.t === 'l')) fresh.forEach((x) => { const s = addSeg(S.strokes, x.op); drawSeg(s, x.op); });
+        if (S.round === r.round && fresh.some((x) => x.op.t === 'l')) {
+          const n = Math.min(3, Math.ceil(fresh.length / 2));
+          for (let i = 0; i < n; i++) setTimeout(() => sfx('scratch'), i * 260 + Math.random() * 120);
+        }
         else { rebuildStrokes(); redraw(); }
       }
     }
@@ -578,6 +582,7 @@
     S.lastSent = null;
     line(S.cur.c, S.cur.w, [p]);
     showBrush(e);
+    if (window.Sfx) { window.Sfx.pen.start(S.eraser); S.penAt = { x: e.clientX, y: e.clientY, t: performance.now() }; }
   });
   stage.addEventListener('pointermove', (e) => {
     showBrush(e);
@@ -589,9 +594,17 @@
     S.cur.p.push(p);
     S.pend.push(p);
     line(S.cur.c, S.cur.w, [l, p]);
+    // ペンの速さで、描く音の大きさを変える
+    if (window.Sfx && S.penAt) {
+      const now2 = performance.now();
+      const dist = Math.hypot(e.clientX - S.penAt.x, e.clientY - S.penAt.y);
+      const sp = dist / Math.max(8, now2 - S.penAt.t);
+      S.penAt = { x: e.clientX, y: e.clientY, t: now2 };
+      window.Sfx.pen.move(0.25 + Math.min(1, sp / 1.5) * 0.75);
+    }
   });
   stage.addEventListener('pointerleave', () => { if (!S.cur) brush.hidden = true; });
-  function endStroke() { if (!S.cur) return; flush(); S.cur = null; }
+  function endStroke() { if (window.Sfx) window.Sfx.pen.end(); S.penAt = null; if (!S.cur) return; flush(); S.cur = null; }
   stage.addEventListener('pointerup', endStroke);
   stage.addEventListener('pointercancel', endStroke);
   function flush() {
