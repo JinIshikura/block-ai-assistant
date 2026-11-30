@@ -186,3 +186,20 @@ ok(r.room.ranking.reduce((n, x) => n + x.members.length, 0) === 3 && r.room.me.t
 aiReply = { answer: 'いいえ', important: false, comment: 'x', found: [] };
 r = await G({ action: 'ask', word: W3, question: '男は帽子をかぶっていた？' }, gt);
 ok(r.ok && r.log.length >= 1, 'ゲストもAIに質問できる');
+
+// ---------------- 1チームだけ（みんなで協力）
+const W4 = 'みんなのうみ';
+r = await U({ action: 'create', word: W4, problemId: 'ball', mode: 'team', teams: 1 }, T);
+ok(r.ok && r.room.teams === 1, '1チームだけの部屋をつくれる');
+for (const t of [S1, S2]) await U({ action: 'join', word: W4 }, t);
+await U({ action: 'start', word: W4 }, T);
+setStart(W4, Date.now() - 5000);
+r = await U({ action: 'state', word: W4 }, T);
+ok(r.room.ranking.length === 1 && r.room.ranking[0].members.length === 2 && r.room.ranking[0].name === 'みんな', '全員が同じチーム（「みんな」）に入る');
+aiReply = { answer: 'はい', important: false, comment: 'x', found: [] };
+await U({ action: 'ask', word: W4, question: '上に投げた？' }, S1);
+r = await U({ action: 'state', word: W4, since: 0 }, S2);
+ok(r.log.length === 1 && r.log[0].name === 'はると', 'みんなの質問と答えが全員に見える');
+aiReply = { correct: true, feedback: '正解！', found: [] };
+r = await U({ action: 'guess', word: W4, guess: 'ボールを真上に投げた', evSince: 0 }, S2);
+ok(r.room.me.done && r.events.some((e) => e.text.includes('みんなで正解')), 'だれかが正解すると「みんなで正解！」');

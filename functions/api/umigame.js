@@ -82,10 +82,11 @@ async function cleanup(D) {
     D.prepare('DELETE FROM ug_events WHERE at < ?').bind(old)
   ]);
 }
-const teamName = (t) => (TEAMS[t] ? TEAMS[t][0] : 'チーム' + (t + 1)) + 'チーム';
+// 1チームだけ（みんなで協力）のときは「みんな」と呼ぶ
+const teamName = (t, room) => (room && room.teams === 1 ? 'みんな' : (TEAMS[t] ? TEAMS[t][0] : 'チーム' + (t + 1)) + 'チーム');
 const observer = (room, uid) => room.mode === 'team' && room.host_id === uid && !room.host_plays;
 const scopeOf = (room, pl) => (!pl ? null : room.mode === 'team' ? (pl.team == null ? null : 't:' + pl.team) : 'u:' + pl.uid);
-const who = (room, pl) => (room.mode === 'team' ? `${teamName(pl.team)}（${pl.name}さん）` : pl.name + 'さん');
+const who = (room, pl) => (room.mode === 'team' ? `${teamName(pl.team, room)}（${pl.name}さん）` : pl.name + 'さん');
 const addEvent = (D, rid, kind, text) => run(D, 'INSERT INTO ug_events (rid, at, kind, text) VALUES (?, ?, ?, ?)', rid, Date.now(), kind, text);
 
 // 参加する（チーム対抗で、もう始まっているときは、人数がいちばん少ないチームに入る）
@@ -125,7 +126,7 @@ async function view(D, room, s, b) {
       const tr = trows[t] || {};
       const done = tr.done_time != null ? { time: tr.done_time, by: tr.done_by, questions: tr.done_q, guesses: tr.done_g, hints: tr.done_h } : null;
       ranking.push({
-        team: t, name: teamName(t), color: TEAMS[t] ? TEAMS[t][1] : '#334155',
+        team: t, name: teamName(t, room), color: TEAMS[t] ? TEAMS[t][1] : '#334155',
         members: players.filter((x) => x.team === t).map((x) => ({ name: x.name, me: x.uid === s.id })),
         me: !!me && me.team === t, progress: prog('t:' + t, !!done), questions: qs['t:' + t] || 0, done
       });
@@ -331,7 +332,7 @@ export async function onRequestPost({ request, env }) {
     if (old && old.phase !== 'ended' && old.host_id !== s.id) return fail('そのあいことばは、いま使われています。別のあいことばにしてね', 409);
     await cleanup(D).catch(() => {});
     const mode = b.mode === 'team' ? 'team' : 'solo';
-    const teams = mode === 'team' ? Math.max(2, Math.min(TEAMS.length, Number(b.teams) || 2)) : 0;
+    const teams = mode === 'team' ? Math.max(1, Math.min(TEAMS.length, Number(b.teams) || 2)) : 0;
     const room = {
       key: n, rid: newRid(), word: String(b.word).normalize('NFKC').replace(/\s+/g, '').slice(0, 12), problem: p.id,
       host_id: s.id, host_name: String(s.name || '先生'), mode, teams, phase: 'waiting', start_at: 0, ended_at: 0, hints: [], created: Date.now(),
@@ -444,7 +445,7 @@ export async function onRequestPost({ request, env }) {
     if (room.mode === 'team') {
       if (await run(D, 'UPDATE ug_teams SET done_time = ?, done_by = ?, done_q = ?, done_g = ?, done_h = ? WHERE rid = ? AND team = ? AND done_time IS NULL', t, pl.name, cnt.q || 0, cnt.g || 1, room.hints.length, room.rid, pl.team)) {
         const rk = (await one(D, 'SELECT COUNT(*) AS c FROM ug_teams WHERE rid = ? AND done_time IS NOT NULL AND done_time <= ?', room.rid, t)).c;
-        await addEvent(D, room.rid, 'win', `🎉 ${teamName(pl.team)}が正解！ 第${rk}位（${pl.name}さんの答え）`);
+        await addEvent(D, room.rid, 'win', room.teams === 1 ? `🎉 みんなで正解！（${pl.name}さんの答え）` : `🎉 ${teamName(pl.team, room)}が正解！ 第${rk}位（${pl.name}さんの答え）`);
       }
     } else if (await run(D, 'UPDATE ug_players SET done_time = ?, done_q = ?, done_g = ?, done_h = ? WHERE rid = ? AND uid = ? AND done_time IS NULL', t, cnt.q || 0, cnt.g || 1, room.hints.length, room.rid, s.id)) {
       const rk = (await one(D, 'SELECT COUNT(*) AS c FROM ug_players WHERE rid = ? AND done_time IS NOT NULL AND done_time <= ?', room.rid, t)).c;

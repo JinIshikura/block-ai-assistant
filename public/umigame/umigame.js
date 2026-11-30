@@ -186,11 +186,16 @@
     S.createMode = b.dataset.mode;
     document.querySelectorAll('.seg-b').forEach((x) => x.classList.toggle('on', x === b));
     $('teamCountBox').hidden = S.createMode !== 'team';
+    updateModeNote();
     $('hostPlaysBox').hidden = S.createMode !== 'team';
-    $('modeNote').textContent = S.createMode === 'team'
-      ? 'スタートのときに自動でチーム分け。チームで質問と答えを共有して、チームのタイムで勝負（先生は見守り）'
-      : 'ひとりずつ質問して、正解までのタイムで勝負';
   }));
+  function updateModeNote() {
+    const one = $('teamCount').value === '1';
+    $('modeNote').textContent = S.createMode !== 'team' ? 'ひとりずつ質問して、正解までのタイムで勝負'
+      : one ? '全員で1つのチーム。みんなの質問と答えを共有して、協力して真相を当てる'
+        : 'スタートのときに自動でチーム分け。チームで質問と答えを共有して、チームのタイムで勝負';
+  }
+  $('teamCount').addEventListener('change', updateModeNote);
   function dice() {
     const r = (a) => a[Math.floor(Math.random() * a.length)];
     $('createWord').value = r(WORDS_A) + r(WORDS_B);
@@ -296,7 +301,7 @@
     $('waitWord').textContent = r.word;
     $('waitLevel').replaceWith(Object.assign(levelEl(r.problem.level), { id: 'waitLevel' }));
     $('waitTitle').textContent = '問題：' + r.problem.title;
-    $('waitMode').textContent = r.mode === 'team' ? r.teams + 'チーム対抗' : '個人戦';
+    $('waitMode').textContent = r.mode === 'team' ? (r.teams === 1 ? 'みんなで協力' : r.teams + 'チーム対抗') : '個人戦';
     const box = $('waitPlayers');
     box.textContent = '';
     r.players.forEach((p) => box.appendChild(chipEl(p)));
@@ -369,7 +374,7 @@
     band.hidden = !(r.mode === 'team');
     band.textContent = '';
     if (r.mode !== 'team') return;
-    if (r.me.observer) { band.style.background = 'var(--ink)'; band.appendChild(el('span', '', '見守り中（' + r.teams + 'チーム対抗）')); return; }
+    if (r.me.observer) { band.style.background = 'var(--ink)'; band.appendChild(el('span', '', '見守り中（' + (r.teams === 1 ? 'みんなで協力' : r.teams + 'チーム対抗') + '）')); return; }
     if (!t) { band.style.background = 'var(--muted)'; band.appendChild(el('span', '', 'チーム分けを待っています…')); return; }
     band.style.background = t.color;
     band.appendChild(el('span', '', t.name));
