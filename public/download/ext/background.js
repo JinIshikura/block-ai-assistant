@@ -163,3 +163,19 @@ async function openPortal() {
   } catch (e) { /* noop */ }
 }
 chrome.runtime.onStartup.addListener(() => { setTimeout(openPortal, 800); });
+
+// ---------------------------------------------------------------
+// Edge のときだけ、新しいタブを開いたら教室のポータルにする（Chrome はふつうの新しいタブのまま）
+// ---------------------------------------------------------------
+const IS_EDGE = (() => {
+  try {
+    const b = (navigator.userAgentData && navigator.userAgentData.brands) || [];
+    return b.some((x) => /Edge/i.test(x.brand)) || /\bEdg\//.test(navigator.userAgent);
+  } catch (e) { return false; }
+})();
+const NEWTAB = /^(edge|chrome):\/\/(newtab|new-tab-page)\/?$/;
+chrome.tabs.onCreated.addListener((tab) => {
+  if (!IS_EDGE) return;
+  const u = tab.pendingUrl || tab.url || '';
+  if (NEWTAB.test(u)) chrome.tabs.update(tab.id, { url: PORTAL }).catch(() => {});
+});

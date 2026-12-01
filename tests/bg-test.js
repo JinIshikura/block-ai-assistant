@@ -25,7 +25,7 @@ const ctx = {
   },
   chrome: {
     storage: { local: store(local), session: store(session) },
-    tabs: { query: async () => (startTabs || [tab]), update: async (id, o) => { tabOps.push(['update', id, o.url]); }, create: async (o) => { tabOps.push(['create', o.url]); }, captureVisibleTab: async () => 'data:image/jpeg;base64,AAAA', onActivated: on('act'), onUpdated: on('upd') },
+    tabs: { query: async () => (startTabs || [tab]), update: async (id, o) => { tabOps.push(['update', id, o.url]); }, create: async (o) => { tabOps.push(['create', o.url]); }, captureVisibleTab: async () => 'data:image/jpeg;base64,AAAA', onActivated: on('act'), onUpdated: on('upd'), onCreated: on('created') },
     windows: { update: async () => {}, getLastFocused: async () => ({ id: 1, focused }), onFocusChanged: on('focus') },
     alarms: { create() {}, onAlarm: on('alarm') },
     runtime: { getURL: (p) => 'chrome-extension://x/' + p, getManifest: () => ({ version: '0.17.0' }), reload: () => { reloaded++; }, onStartup: on('start'), onInstalled: on('inst'), onMessage: on('msg') },
@@ -71,6 +71,24 @@ const act = async () => { for (const f of L.act) await f({}); await new Promise(
   for (const f of L.alarm) await f({ name: 'cmd' }); await new Promise((r) => setTimeout(r, 50));
   ok(tabOps.length === 0, '同じ指示では、もう一度は開かない');
   cmdNow = null; startTabs = null;
+  // 新しいタブ：Chrome はそのまま
+  tabOps.length = 0;
+  for (const f of L.created) f({ id: 5, pendingUrl: 'chrome://newtab/' });
+  await new Promise((r) => setTimeout(r, 20));
+  ok(tabOps.length === 0, 'Chrome では、新しいタブはふつうのまま');
+  // Edge で動かしたとき
+  { const L0 = {}; Object.keys(L).forEach((k) => { L0[k] = L[k].slice(); }); L.created = [];
+    const ctx2 = Object.assign({}, ctx, { navigator: { userAgent: 'Mozilla/5.0 Chrome/142.0 Safari/537.36 Edg/142.0' } });
+    ctx2.chrome = Object.assign({}, ctx.chrome, { tabs: Object.assign({}, ctx.chrome.tabs, { update: (id, o) => { tabOps.push(['update', id, o.url]); return Promise.resolve(); } }) });
+    vm.createContext(ctx2); vm.runInContext(fs.readFileSync('extension/background.js', 'utf8'), ctx2);
+    for (const f of L.created) f({ id: 6, pendingUrl: 'edge://newtab/' });
+    await new Promise((r) => setTimeout(r, 20));
+    ok(tabOps.some((o) => o[1] === 6 && o[2] === 'https://block-ai-assistant.pages.dev/portal/'), 'Edge では、新しいタブを開くとポータルになる');
+    tabOps.length = 0;
+    for (const f of L.created) f({ id: 7, pendingUrl: 'https://example.com/' });
+    await new Promise((r) => setTimeout(r, 20));
+    ok(tabOps.length === 0, 'Edge でも、ふつうのページを開いたタブはそのまま');
+    Object.keys(L).forEach((k) => { L[k] = L0[k] || []; }); }
   // 起動したらポータルを開く
   startTabs = [{ id: 7, url: 'chrome://newtab/' }];
   for (const f of L.start) f();

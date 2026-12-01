@@ -1,5 +1,5 @@
 {
- "version": "0.19.0",
+ "version": "0.20.0",
  "files": [
   "background.js",
   "content.js",
@@ -8,8 +8,6 @@
   "icons/icon48.png",
   "lock.js",
   "manifest.json",
-  "newtab.html",
-  "newtab.js",
   "page-bridge.js"
  ]
 }
