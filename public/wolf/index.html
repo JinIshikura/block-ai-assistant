@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ワードウルフ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app/party.css">
+<link rel="stylesheet" href="wolf.css">
+</head>
+<body>
+<script src="/app/sfx.js"></script>
+<script src="/app/party.js"></script>
+<script>
+window.BlockAuthOptions = { noBack: true, lead: 'ワードウルフで遊ぶには、教室のIDとパスワードでログインしてね。', skipLogin: function () { return Party.skipLogin('wolf'); } };
+</script>
+<script src="/app/login.js"></script>
+<script src="wolf.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>協力ヒント</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app/party.css">
+<link rel="stylesheet" href="hint.css">
+</head>
+<body>
+<script src="/app/sfx.js"></script>
+<script src="/app/party.js"></script>
+<script>
+window.BlockAuthOptions = { noBack: true, lead: '協力ヒントで遊ぶには、教室のIDとパスワードでログインしてね。', skipLogin: function () { return Party.skipLogin('hint'); } };
+</script>
+<script src="/app/login.js"></script>
+<script src="hint.js"></script>
+</body>
+</html>

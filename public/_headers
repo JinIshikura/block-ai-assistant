@@ -29,6 +29,18 @@
 /oekaki/*
   Cache-Control: no-cache
 
+/kotoba/*
+  Cache-Control: no-cache
+
+/hint/*
+  Cache-Control: no-cache
+
+/relay/*
+  Cache-Control: no-cache
+
+/wolf/*
+  Cache-Control: no-cache
+
 /gentou/*
   Cache-Control: no-cache
 
