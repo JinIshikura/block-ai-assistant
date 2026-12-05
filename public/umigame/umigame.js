@@ -166,30 +166,157 @@
     $('joinErr').textContent = msg || '';
     setTimeout(() => $('joinWord').focus(), 30);
   }
+  // ------------------------------------------------------------ 問題えらび（先生）
+  const AUTO_OF = { '': 'auto', 'カード': 'auto:card', '定番': 'auto:classic', new: 'auto' };
+  S.pset = '';
+  S.pq = '';
   async function loadProblems() {
     const d = await api('problems');
     if (!d.ok) return;
     S.problems = d.problems;
-    if (!S.pick && S.problems.length) S.pick = S.problems[0].id;
+    if (!S.pick) S.pick = 'auto';
     renderProblems();
+    const sets = [...new Set(S.problems.map((p) => p.set))];
     [$('waitSelect'), $('nextSelect')].forEach((sel) => {
       sel.textContent = '';
       const first = el('option', '', '問題をえらぶ'); first.value = ''; sel.appendChild(first);
-      S.problems.forEach((p) => { const o = el('option', '', '★'.repeat(p.level) + ' ' + p.title); o.value = p.id; sel.appendChild(o); });
+      [['auto', 'おまかせ（まだやっていない問題）']].concat(sets.includes('カード') ? [['auto:card', 'おまかせ（カードから）']] : []).forEach(([v, t]) => { const o = el('option', '', t); o.value = v; sel.appendChild(o); });
+      sets.forEach((set) => {
+        const g = document.createElement('optgroup');
+        g.label = set;
+        S.problems.filter((p) => p.set === set).forEach((p) => { const o = el('option', '', (p.no ? p.no + '. ' : '') + p.title + (p.played ? '（済' + p.played + '人）' : '') + (p.kids === false ? '［大人向け］' : '')); o.value = p.id; g.appendChild(o); });
+        sel.appendChild(g);
+      });
     });
+  }
+  function pmatch(p) {
+    if (S.pset === 'new' && p.played) return false;
+    if (S.pset && S.pset !== 'new' && p.set !== S.pset) return false;
+    const q = S.pq.trim();
+    return !q || p.title.includes(q) || String(p.no || '') === q || (p.story || '').includes(q);
   }
   function renderProblems() {
     const box = $('problemList');
     box.textContent = '';
-    S.problems.forEach((p) => {
+    // おまかせ
+    const av = AUTO_OF[S.pset] || 'auto';
+    if (String(S.pick).startsWith('auto')) S.pick = av;
+    const a = el('button', 'pcard auto' + (S.pick === av ? ' on' : ''));
+    a.type = 'button';
+    a.appendChild(el('span', 't', 'おまかせ' + (S.pset === 'カード' ? '（カード）' : S.pset === '定番' ? '（定番）' : '')));
+    a.appendChild(el('span', 's', 'スタートのときに、参加している人がまだやっていない問題を自動でえらびます（大人向けの問題はえらびません）。'));
+    a.addEventListener('click', () => { S.pick = av; renderProblems(); });
+    box.appendChild(a);
+    S.problems.filter(pmatch).forEach((p) => {
       const b = el('button', 'pcard' + (p.id === S.pick ? ' on' : ''));
       b.type = 'button';
-      b.appendChild(levelEl(p.level));
+      const meta = el('span', 'meta');
+      meta.appendChild(levelEl(p.level));
+      meta.appendChild(el('span', 'b', p.set + (p.no ? ' No.' + p.no : '')));
+      if (p.minutes) meta.appendChild(el('span', '', '目安' + p.minutes + '分'));
+      meta.appendChild(el('span', 'b ' + (p.played ? 'done' : 'new'), p.played ? '出題済み ' + p.played + '人' : 'まだ出していない'));
+      if (p.kids === false) meta.appendChild(el('span', 'b adult', '大人向け'));
+      b.appendChild(meta);
       b.appendChild(el('span', 't', p.title));
       b.appendChild(el('span', 's', p.story));
       b.addEventListener('click', () => { S.pick = p.id; renderProblems(); });
       box.appendChild(b);
     });
+  }
+  $('pFilter').querySelectorAll('.wt').forEach((b) => b.addEventListener('click', () => {
+    S.pset = b.dataset.set;
+    $('pFilter').querySelectorAll('.wt').forEach((x) => x.classList.toggle('on', x === b));
+    renderProblems();
+  }));
+  $('pSearch').addEventListener('input', () => { S.pq = $('pSearch').value; renderProblems(); });
+  // 問題ファイル（JSON）を読みこむ
+  $('importBtn').addEventListener('click', () => $('importFile').click());
+  $('importFile').addEventListener('change', async () => {
+    const f = $('importFile').files[0];
+    $('importFile').value = '';
+    if (!f) return;
+    const msg = $('importMsg');
+    msg.hidden = false;
+    msg.textContent = '読みこみ中…';
+    let list;
+    try { const j = JSON.parse(await f.text()); list = Array.isArray(j) ? j : j.problems; } catch (e) { list = null; }
+    if (!Array.isArray(list)) { msg.textContent = '問題ファイルの形がちがいます（JSONファイルをえらんでね）'; return; }
+    const d = await api('importProblems', { problems: list });
+    if (!d.ok) { msg.textContent = d.error; return; }
+    msg.textContent = d.added + '問を読みこみました' + (d.skipped ? '（' + d.skipped + '問は形がちがうので、とばしました）' : '') + '。';
+    S.problems = [];
+    loadProblems();
+  });
+
+  // ------------------------------------------------------------ 出題の記録（先生）
+  const H = { data: null, view: 'problem' };
+  const day = (t) => { const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); };
+  $('histBtn').addEventListener('click', openHist);
+  $('histClose').addEventListener('click', () => { $('hist').hidden = true; });
+  $('hist').addEventListener('click', (e) => { if (e.target === $('hist')) $('hist').hidden = true; });
+  document.querySelectorAll('.hist-tabs .wt').forEach((b) => b.addEventListener('click', () => {
+    H.view = b.dataset.view;
+    document.querySelectorAll('.hist-tabs .wt').forEach((x) => x.classList.toggle('on', x === b));
+    renderHist();
+  }));
+  $('histSearch').addEventListener('input', renderHist);
+  async function openHist() {
+    $('hist').hidden = false;
+    $('histBody').innerHTML = '<p class="hint">読みこみ中…</p>';
+    const d = await api('history');
+    if (!d.ok) { $('histBody').textContent = ''; $('histBody').appendChild(el('p', 'err', d.error)); return; }
+    H.data = d;
+    renderHist();
+  }
+  function chip(text, sub, rec) {
+    const c = el('span', 'hchip');
+    c.appendChild(el('span', '', text));
+    c.appendChild(el('small', '', sub));
+    const x = el('button', '', '×');
+    x.type = 'button';
+    x.title = 'この記録を消す';
+    x.addEventListener('click', async () => {
+      if (x.dataset.armed !== '1') { x.dataset.armed = '1'; x.textContent = '消す？'; setTimeout(() => { x.dataset.armed = ''; x.textContent = '×'; }, 3000); return; }
+      const d = await api('unplay', { rec });
+      if (d.ok) { await openHist(); S.problems = []; loadProblems(); }
+    });
+    c.appendChild(x);
+    return c;
+  }
+  function renderHist() {
+    const d = H.data;
+    if (!d) return;
+    const q = $('histSearch').value.trim();
+    const box = $('histBody');
+    box.textContent = '';
+    if (H.view === 'problem') {
+      const used = d.problems.filter((p) => p.players.length).length;
+      $('histSum').textContent = '全' + d.total + '問のうち ' + used + '問を出題';
+      const last = (p) => (p.players.length ? Math.max(...p.players.map((x) => x.at)) : 0);
+      d.problems.slice().sort((x, y) => last(y) - last(x)).filter((p) => !q || p.title.includes(q) || String(p.no) === q || p.players.some((x) => x.name.includes(q))).forEach((p) => {
+        const r = el('div', 'hrow' + (p.players.length ? '' : ' zero'));
+        const h = el('div', 'h', (p.no ? p.no + '. ' : '') + p.title);
+        h.appendChild(el('small', '', p.set + '・' + (p.players.length ? p.players.length + '人がやった' : 'まだ出していない') + (p.kids ? '' : '・大人向け')));
+        r.appendChild(h);
+        const cs = el('div', 'hchips');
+        p.players.forEach((x) => cs.appendChild(chip(x.name, day(x.at), x.rec)));
+        r.appendChild(cs);
+        box.appendChild(r);
+      });
+    } else {
+      $('histSum').textContent = d.people.length + '人の記録';
+      if (!d.people.length) box.appendChild(el('p', 'hint', 'まだ記録がありません。'));
+      d.people.filter((x) => !q || x.name.includes(q) || x.items.some((i) => i.title.includes(q))).forEach((x) => {
+        const r = el('div', 'hrow');
+        const h = el('div', 'h', x.name + (x.guest ? '（ゲスト）' : ''));
+        h.appendChild(el('small', '', x.items.length + '問やった・まだ ' + Math.max(0, d.total - new Set(x.items.map((i) => i.id)).size) + '問'));
+        r.appendChild(h);
+        const cs = el('div', 'hchips');
+        x.items.forEach((i) => cs.appendChild(chip(i.title, day(i.at), i.rec)));
+        r.appendChild(cs);
+        box.appendChild(r);
+      });
+    }
   }
   document.querySelectorAll('.seg-b').forEach((b) => b.addEventListener('click', () => {
     S.createMode = b.dataset.mode;
@@ -314,6 +441,9 @@
     $('waitWord').textContent = r.word;
     $('waitLevel').replaceWith(Object.assign(levelEl(r.problem.level), { id: 'waitLevel' }));
     $('waitTitle').textContent = '問題：' + r.problem.title;
+    const pw = $('waitPlayed');
+    pw.hidden = !(r.isHost && r.playedBy && r.playedBy.length);
+    if (!pw.hidden) pw.textContent = 'この問題をやったことがある人：' + r.playedBy.join('、') + '（「おまかせ」にすると、まだやっていない問題をえらびます）';
     $('waitMode').textContent = r.mode === 'team' ? (r.teams === 1 ? 'みんなで協力' : r.teams + 'チーム対抗') : '個人戦';
     const box = $('waitPlayers');
     box.textContent = '';
@@ -331,6 +461,7 @@
     if (!d.ok) { $('waitErr').textContent = d.error; return; }
     $('waitErr').textContent = '';
     applyRoom(d);
+    loadProblems(); // 出題済みの人数を新しくする
   });
   async function changeProblem(sel, errBox) {
     if (!sel.value) { errBox.textContent = '問題をえらんでね'; return; }

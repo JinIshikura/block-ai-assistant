@@ -56,6 +56,14 @@ Scratchのエディタに、子ども向けのAIアシスタントを追加す�
 - AIの返事は道具（tool）の形で受けとり、失敗したら軽いモデルでもう一度ためす
 - テスト：`node tests/umigame-test.mjs`（D1 は `tests/d1-shim.mjs` のまね）
 
+### 問題の追加・出題の記録
+
+- 問題ファイル（JSON）を、部屋づくりの「問題ファイルを読みこむ」で追加できる。追加した問題は D1 の `ug_problems` にだけ入る（市販のカードなどを公開リポジトリに置かないため）。同じ id はおきかえ
+- 形：`{ "problems": [{ id, set, no, title, level(1〜4), minutes, story, truth, key, points[], facts[], steps[], hints[3], kids(false=大人向け) }] }`
+- 出題の記録：スタートした時点の参加者（とちゅう参加もふくむ）を `ug_played` に残す（自動では消さない）。生徒はログインID、ゲストはニックネームで同じ人とみなす
+- 「おまかせ」：スタートのときに、参加者がやったことのある人数がいちばん少ない問題をえらぶ（大人向けはえらばない）。問題をえらんだときは、やったことがある人の名前が先生の待合室に出る
+- 「出題の記録」ボタン：問題ごと・人ごとに一覧。まちがえた記録は × で消せる。テスト：`node --no-warnings tests/umigame-history-test.mjs`
+
 ## おえかきあてっこ（/oekaki/）
 
 - お絵かき当てゲーム：`https://block-ai-assistant.pages.dev/oekaki/`（ポータルの「アクティビティ」からえらぶ）。教室のIDでログインした人だけ

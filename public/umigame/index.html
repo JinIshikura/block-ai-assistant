@@ -57,6 +57,19 @@
       <h2>部屋をつくる <span class="tag">先生</span></h2>
       <p class="hint">問題をえらんで、あいことばを決めてね。生徒はあいことばで入ります。</p>
     </div>
+    <div class="pbar-row">
+      <div class="pfilter" id="pFilter">
+        <button type="button" class="wt on" data-set="">すべて</button>
+        <button type="button" class="wt" data-set="カード">カード</button>
+        <button type="button" class="wt" data-set="定番">定番</button>
+        <button type="button" class="wt" data-set="new">まだ出していない</button>
+      </div>
+      <input class="psearch" id="pSearch" placeholder="題名・番号でさがす" autocomplete="off">
+      <button class="ghost sm" type="button" id="histBtn">出題の記録</button>
+      <button class="ghost sm" type="button" id="importBtn">問題ファイルを読みこむ</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden>
+    </div>
+    <p class="hint" id="importMsg" hidden></p>
     <div class="problems" id="problemList"></div>
     <div class="mode-row">
       <span class="mode-label">あそびかた</span>
@@ -99,6 +112,7 @@
     <div class="big-word" id="waitWord"></div>
     <div class="wait-problem"><span class="lv" id="waitLevel"></span><span id="waitTitle"></span><span class="mode-pill" id="waitMode"></span></div>
     <div class="players" id="waitPlayers"></div>
+    <p class="played-warn" id="waitPlayed" hidden></p>
     <div class="invite" id="inviteBox" hidden>
       <p class="hint">友だちを招待：このリンクを送ると、ログインなしで参加できます</p>
       <div class="inv-row"><input id="inviteUrl" readonly><button class="ghost" type="button" id="inviteCopy">コピー</button></div>
@@ -196,6 +210,18 @@
 
 <div class="count" id="count" hidden><div class="count-n" id="countN">3</div><p>問題が開きます</p></div>
 <!-- みんなの質問と答え（全員が正解したか、終わったあと） -->
+<div class="modal" id="hist" hidden>
+  <div class="modal-card card" role="dialog" aria-labelledby="histTitle">
+    <div class="modal-head"><h2 id="histTitle">出題の記録</h2><button class="ghost" type="button" id="histClose">閉じる</button></div>
+    <div class="tabs hist-tabs">
+      <button type="button" class="wt on" data-view="problem">問題ごと</button>
+      <button type="button" class="wt" data-view="person">人ごと</button>
+      <input class="psearch" id="histSearch" placeholder="名前・題名でさがす" autocomplete="off">
+      <span class="hint" id="histSum"></span>
+    </div>
+    <div class="hist-body" id="histBody"></div>
+  </div>
+</div>
 <div class="modal" id="allLogs" hidden>
   <div class="modal-card card" role="dialog" aria-labelledby="allLogsTitle">
     <div class="modal-head"><h2 id="allLogsTitle">みんなの質問と答え</h2><button class="ghost" type="button" id="allLogsClose">閉じる</button></div>

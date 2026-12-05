@@ -7,7 +7,7 @@
 //  - 進み具合の知らせ（一番乗り・半分まで来た・正解など）は、部屋の全員の画面に流す
 //  - 保存先は D1（バインド名 MON。見守りと同じデータベース。表は自動で作る）。同時の書きこみに強い
 import { getSession } from '../../lib/auth.js';
-import { PROBLEMS, findProblem, publicProblem } from '../../lib/umigame-problems.js';
+import { PROBLEMS, publicProblem } from '../../lib/umigame-problems.js';
 import { guestTable, newInvite, cleanName, newGuest, getGuest } from '../../lib/guest.js';
 
 const MODEL = 'claude-sonnet-5-5';
@@ -56,6 +56,12 @@ function db(env) {
       await D.prepare('ALTER TABLE ug_rooms ADD COLUMN invite TEXT').run().catch(() => {});
       await D.prepare('ALTER TABLE ug_rooms ADD COLUMN host_plays INTEGER').run().catch(() => {});
       await guestTable(D);
+      // 読みこんだ問題（カードなど）と、出題の記録（だれがどの問題をやったか。自動では消さない）
+      await D.batch([
+        D.prepare('CREATE TABLE IF NOT EXISTS ug_problems (id TEXT PRIMARY KEY, data TEXT, created INTEGER)'),
+        D.prepare('CREATE TABLE IF NOT EXISTS ug_played (id INTEGER PRIMARY KEY AUTOINCREMENT, problem TEXT, pkey TEXT, name TEXT, at INTEGER, word TEXT, rid TEXT, UNIQUE (problem, pkey, rid))'),
+        D.prepare('CREATE INDEX IF NOT EXISTS ug_played_p ON ug_played (pkey)')
+      ]);
     }).catch((e) => { ready = null; throw e; });
   }
   return ready.then(() => env.MON);
@@ -63,6 +69,64 @@ function db(env) {
 const all = async (D, sql, ...a) => (await D.prepare(sql).bind(...a).all()).results || [];
 const one = (D, sql, ...a) => D.prepare(sql).bind(...a).first();
 const run = async (D, sql, ...a) => { const r = await D.prepare(sql).bind(...a).run(); return (r && r.meta && r.meta.changes) || 0; };
+
+// ---------------------------------------------------------------- 問題（最初から入っている問題 ＋ 先生が読みこんだ問題）
+//  読みこんだ問題は D1 の ug_problems にだけ置く（公開リポジトリには入れない）
+let cache = null;
+async function problemList(D) {
+  if (cache && Date.now() - cache.at < 30000) return cache.list;
+  const extra = [];
+  for (const r of await all(D, 'SELECT data FROM ug_problems')) { try { extra.push(JSON.parse(r.data)); } catch (e) { /* こわれた行は使わない */ } }
+  extra.sort((a, b) => (a.no || 0) - (b.no || 0));
+  const list = PROBLEMS.map((x) => Object.assign({ set: '定番' }, x)).concat(extra);
+  cache = { at: Date.now(), list };
+  return list;
+}
+async function getProblem(D, id) {
+  if (!id || String(id).startsWith('auto')) return null;
+  return (await problemList(D)).find((x) => x.id === id) || null;
+}
+const AUTO = { auto: null, 'auto:card': 'カード', 'auto:classic': '定番' };
+const autoInfo = (id) => ({ id, title: 'おまかせ' + (AUTO[id] ? '（' + AUTO[id] + '）' : ''), level: 0, auto: true, story: 'スタートのときに、参加している人がまだやっていない問題をえらびます。' });
+// 問題ファイルの1問をたしかめて、決まった形にそろえる
+const strs = (a, n, len) => (Array.isArray(a) ? a : []).map((x) => String(x || '').trim().slice(0, len)).filter(Boolean).slice(0, n);
+export function cleanProblem(x) {
+  if (!x || typeof x !== 'object') return null;
+  const id = String(x.id || '').trim();
+  if (!/^[a-z0-9_-]{2,40}$/i.test(id) || PROBLEMS.some((p) => p.id === id) || id.startsWith('auto')) return null;
+  const o = {
+    id, set: String(x.set || '追加').slice(0, 20), no: Number(x.no) || 0,
+    title: String(x.title || '').trim().slice(0, 40), story: String(x.story || '').trim().slice(0, 600), truth: String(x.truth || '').trim().slice(0, 1200),
+    level: Math.max(1, Math.min(4, Math.round(Number(x.level) || 2))), minutes: Number(x.minutes) || 0,
+    points: strs(x.points, 6, 200), facts: strs(x.facts, 12, 200), steps: strs(x.steps, 8, 120), hints: strs(x.hints, 3, 160)
+  };
+  if (x.key) o.key = String(x.key).slice(0, 200);
+  if (x.kids === false) o.kids = false;
+  if (!o.title || !o.story || !o.truth || !o.points.length || !o.steps.length) return null;
+  while (o.hints.length < 3) o.hints.push(o.hints.length ? o.steps[Math.min(o.hints.length, o.steps.length - 1)] : '問題文をよく読んで、言葉の意味を考えてみよう。');
+  return o;
+}
+// 出題の記録：生徒はログインID、ゲストはニックネームで同じ人とみなす（画面には送らない）
+const pkeyOf = (pl) => (pl.role === 'guest' ? 'g:' + pl.name : 'u:' + pl.uid);
+const counts = (room, pl) => !(pl.uid === room.host_id && !room.host_plays);
+async function markPlayed(D, room, list) {
+  const st = list.filter((pl) => counts(room, pl)).map((pl) => D.prepare('INSERT OR IGNORE INTO ug_played (problem, pkey, name, at, word, rid) VALUES (?, ?, ?, ?, ?, ?)').bind(room.problem, pkeyOf(pl), pl.name, Date.now(), room.word, room.rid));
+  if (st.length) await D.batch(st);
+}
+// おまかせ：参加している人がやったことのある人数が、いちばん少ない問題（同じならばらばら）
+async function pickAuto(D, room, players) {
+  const set = AUTO[room.problem];
+  let cands = (await problemList(D)).filter((x) => x.kids !== false && (!set || x.set === set));
+  if (!cands.length) cands = await problemList(D);
+  const keys = players.filter((pl) => counts(room, pl)).map(pkeyOf);
+  const used = {};
+  if (keys.length) {
+    for (const r of await all(D, `SELECT problem, COUNT(DISTINCT pkey) AS c FROM ug_played WHERE pkey IN (${keys.map(() => '?').join(',')}) GROUP BY problem`, ...keys)) used[r.problem] = r.c;
+  }
+  const min = Math.min(...cands.map((x) => used[x.id] || 0));
+  const best = cands.filter((x) => (used[x.id] || 0) === min);
+  return best[Math.floor(Math.random() * best.length)];
+}
 
 async function getRoom(D, n) {
   const r = await one(D, 'SELECT * FROM ug_rooms WHERE key = ?', n);
@@ -100,14 +164,16 @@ async function ensurePlayer(D, room, s) {
     team = counts.indexOf(Math.min(...counts));
   }
   await run(D, 'INSERT OR IGNORE INTO ug_players (rid, uid, name, role, team, joined) VALUES (?, ?, ?, ?, ?, ?)', room.rid, s.id, String(s.name || s.id).slice(0, 30), s.role, team, Date.now());
-  return one(D, 'SELECT * FROM ug_players WHERE rid = ? AND uid = ?', room.rid, s.id);
+  const np = await one(D, 'SELECT * FROM ug_players WHERE rid = ? AND uid = ?', room.rid, s.id);
+  if (room.phase === 'playing' && np && !observer(room, s.id)) await markPlayed(D, room, [np]).catch(() => {});
+  return np;
 }
 
 // ---------------------------------------------------------------- 画面に渡す形
 // 記録のまとまり（scope）を、ブラウザに送らない形でつけておく（JSONには出ない）
 const hide = (o, scope) => Object.defineProperty(o, 'scope', { value: scope, enumerable: false });
 async function view(D, room, s, b) {
-  const p = findProblem(room.problem);
+  const p = await getProblem(D, room.problem);
   const M = p ? p.steps.length : 1;
   const players = await all(D, 'SELECT * FROM ug_players WHERE rid = ? ORDER BY joined', room.rid);
   const found = {};
@@ -157,7 +223,7 @@ async function view(D, room, s, b) {
   const out = {
     word: room.word, rid: room.rid, phase: room.phase, mode: room.mode, teams: room.teams,
     startAt: room.start_at || 0, endedAt: room.ended_at || 0, host: room.host_name, isHost,
-    problem: publicProblem(p, room.phase !== 'waiting'),
+    problem: p ? publicProblem(p, room.phase !== 'waiting') : autoInfo(room.problem),
     players: players.map((x) => ({ name: x.name, role: x.role, me: x.uid === s.id, team: x.team })),
     ranking,
     me: { joined: !!me, team: me ? me.team : null, observer: observer(room, s.id), done: myDone },
@@ -166,6 +232,8 @@ async function view(D, room, s, b) {
     // 先生には、ヒントの中身は見せない（何番を送ったかだけ）
     hostHints: isHost && p ? p.hints.map((_, i) => ({ level: i + 1, sent: room.hints.includes(i + 1) })) : null,
     invite: isHost ? room.invite || null : null,
+    // 先生だけ：いまの参加者の中で、この問題をやったことがある人
+    playedBy: isHost && room.phase === 'waiting' && p ? await playedBy(D, room, players) : null,
     // みんなの質問と答えを見られるのは、全員が正解したか、先生が終わりにしたあと
     allDone, canSeeAll: room.phase === 'ended' || allDone
   };
@@ -180,6 +248,14 @@ async function view(D, room, s, b) {
     events: ev,
     evMax: evMax.m || 0
   };
+}
+
+async function playedBy(D, room, players) {
+  const ps = players.filter((pl) => counts(room, pl));
+  if (!ps.length) return [];
+  const keys = ps.map(pkeyOf);
+  const done = new Set((await all(D, `SELECT pkey FROM ug_played WHERE problem = ? AND pkey IN (${keys.map(() => '?').join(',')})`, room.problem, ...keys)).map((r) => r.pkey));
+  return ps.filter((pl) => done.has(pkeyOf(pl))).map((pl) => pl.name);
 }
 
 // ---------------------------------------------------------------- AI
@@ -239,7 +315,7 @@ async function askAI(env, system, user, tool) {
 }
 
 function setting(p) {
-  return `【問題】${p.title}\n${p.story}\n\n【真相】\n${p.truth}\n\n【補足の設定】\n${p.facts.map((f) => '- ' + f).join('\n')}\n\n【真相のかけら（番号つき）】\n${p.steps.map((x, i) => (i + 1) + '. ' + x).join('\n')}`;
+  return `【問題】${p.title}\n${p.story}\n\n【真相】\n${p.truth}${p.key ? '\n（解答のカギ：' + p.key + '）' : ''}\n\n【補足の設定】\n${p.facts.map((f) => '- ' + f).join('\n')}\n\n【真相のかけら（番号つき）】\n${p.steps.map((x, i) => (i + 1) + '. ' + x).join('\n')}`;
 }
 const foundRule = `- found：この質問（または答え）で、プレイヤーがたしかめられた「真相のかけら」の番号の配列（なければ []）
   - その事実を直接たしかめる質問なら、答えが「いいえ」でも数えてよい（例：「人間ですか？」→いいえ で「人間ではない」がわかる）
@@ -341,7 +417,46 @@ export async function onRequestPost({ request, env }) {
 
   if (action === 'problems') {
     if (!isTeacher) return fail('部屋をつくれるのは先生だけです', 403);
-    return json({ ok: true, problems: PROBLEMS.slice().sort((x, y) => x.level - y.level).map((p) => publicProblem(p, true)), maxTeams: TEAMS.length });
+    const played = {};
+    (await all(D, 'SELECT problem, COUNT(DISTINCT pkey) AS c FROM ug_played GROUP BY problem')).forEach((r) => { played[r.problem] = r.c; });
+    const list = (await problemList(D)).map((p) => Object.assign(publicProblem(p, true), { played: played[p.id] || 0 }));
+    return json({ ok: true, problems: list, maxTeams: TEAMS.length });
+  }
+  // 問題ファイルを読みこむ（先生だけ）。同じ id はおきかえる
+  if (action === 'importProblems') {
+    if (!isTeacher) return fail('先生だけが使えます', 403);
+    const src = Array.isArray(b.problems) ? b.problems : [];
+    if (!src.length || src.length > 500) return fail('問題ファイルの形がちがいます');
+    const good = src.map(cleanProblem).filter(Boolean);
+    if (!good.length) return fail('読みこめる問題がありませんでした');
+    const now = Date.now();
+    for (let i = 0; i < good.length; i += 50) await D.batch(good.slice(i, i + 50).map((x) => D.prepare('INSERT OR REPLACE INTO ug_problems (id, data, created) VALUES (?, ?, ?)').bind(x.id, JSON.stringify(x), now)));
+    cache = null;
+    return json({ ok: true, added: good.length, skipped: src.length - good.length });
+  }
+  // 出題の記録（先生だけ）：問題ごと・人ごと
+  if (action === 'history') {
+    if (!isTeacher) return fail('先生だけが使えます', 403);
+    const rows = await all(D, 'SELECT id, problem, pkey, name, at, word FROM ug_played ORDER BY at DESC LIMIT 20000');
+    const plist = await problemList(D);
+    const byId = Object.fromEntries(plist.map((p) => [p.id, p]));
+    const people = new Map();
+    rows.forEach((r) => {
+      if (!people.has(r.pkey)) people.set(r.pkey, { no: people.size + 1, name: r.name, guest: r.pkey.startsWith('g:'), items: [] });
+      people.get(r.pkey).items.push({ rec: r.id, id: r.problem, at: r.at, word: r.word });
+    });
+    const pno = (k) => people.get(k).no;
+    return json({
+      ok: true,
+      problems: plist.map((p) => ({ id: p.id, title: p.title, set: p.set, no: p.no || 0, level: p.level, kids: p.kids !== false, players: rows.filter((r) => r.problem === p.id).map((r) => ({ rec: r.id, person: pno(r.pkey), name: r.name, at: r.at, word: r.word })) })),
+      people: [...people.values()].map((x) => ({ no: x.no, name: x.name, guest: x.guest, items: x.items.map((i) => Object.assign(i, { title: byId[i.id] ? byId[i.id].title : '（消えた問題）' })) })),
+      total: plist.length
+    });
+  }
+  if (action === 'unplay') {
+    if (!isTeacher) return fail('先生だけが使えます', 403);
+    await run(D, 'DELETE FROM ug_played WHERE id = ?', Number(b.rec) || 0);
+    return json({ ok: true });
   }
 
   const n = normWord(b.word);
@@ -350,7 +465,7 @@ export async function onRequestPost({ request, env }) {
 
   if (action === 'create') {
     if (!isTeacher) return fail('部屋をつくれるのは先生だけです', 403);
-    const p = findProblem(b.problemId);
+    const p = String(b.problemId) in AUTO ? autoInfo(b.problemId) : await getProblem(D, b.problemId);
     if (!p) return fail('問題をえらんでね');
     const old = await getRoom(D, n);
     if (old && old.phase !== 'ended' && old.host_id !== s.id) return fail('そのあいことばは、いま使われています。別のあいことばにしてね', 409);
@@ -370,7 +485,7 @@ export async function onRequestPost({ request, env }) {
 
   const room = await getRoom(D, n);
   if (!room) return fail('そのあいことばの部屋は見つかりません。あいことばを確かめてね', 404);
-  const p = findProblem(room.problem);
+  let p = await getProblem(D, room.problem);
   const host = room.host_id === s.id;
 
   if (action === 'join') { await ensurePlayer(D, room, s); return reply(room); }
@@ -402,9 +517,17 @@ export async function onRequestPost({ request, env }) {
       for (let t = 0; t < room.teams; t++) st.push(D.prepare('INSERT OR IGNORE INTO ug_teams (rid, team, at) VALUES (?, ?, ?)').bind(room.rid, t, Date.now()));
       await D.batch(st);
     }
+    const plist = await all(D, 'SELECT * FROM ug_players WHERE rid = ?', room.rid);
+    if (!p) {
+      const pick = await pickAuto(D, room, plist);
+      if (!pick) return fail('問題が見つかりません');
+      room.problem = pick.id;
+      p = pick;
+    }
     room.phase = 'playing';
     room.start_at = Date.now() + COUNTDOWN;
-    await run(D, "UPDATE ug_rooms SET phase = 'playing', start_at = ? WHERE key = ? AND phase = 'waiting'", room.start_at, n);
+    if (!(await run(D, "UPDATE ug_rooms SET phase = 'playing', start_at = ?, problem = ? WHERE key = ? AND phase = 'waiting'", room.start_at, room.problem, n))) return fail('もう始まっています');
+    await markPlayed(D, room, plist.filter((pl) => !observer(room, pl.uid))).catch((e) => console.log('umigame played error', e.message));
     return reply(room);
   }
   if (action === 'end') {
@@ -416,7 +539,7 @@ export async function onRequestPost({ request, env }) {
   }
   if (action === 'next') {
     if (!host) return fail('問題を変えられるのは、部屋をつくった先生だけです', 403);
-    const np = findProblem(b.problemId);
+    const np = String(b.problemId) in AUTO ? autoInfo(b.problemId) : await getProblem(D, b.problemId);
     if (!np) return fail('問題をえらんでね');
     const rid = newRid();
     await run(D, 'INSERT OR IGNORE INTO ug_players (rid, uid, name, role, team, joined) SELECT ?, uid, name, role, NULL, ? FROM ug_players WHERE rid = ?', rid, Date.now(), room.rid);
