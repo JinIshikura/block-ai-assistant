@@ -83,6 +83,13 @@
       <label class="host-opt" id="hostPlaysBox" hidden><input type="checkbox" id="hostPlays">自分もチームに入って遊ぶ（テストプレイ向け）</label>
       <span class="mode-note" id="modeNote">ひとりずつ質問して、正解までのタイムで勝負</span>
     </div>
+    <div class="time-row" id="createTime">
+      <span class="mode-label">時間とヒント</span>
+      <label>スタートから<select data-k="limitSec"><option value="300">5分</option><option value="480">8分</option><option value="600" selected>10分</option><option value="900">15分</option><option value="1200">20分</option><option value="0">制限なし</option></select></label>
+      <label>最初の正解から<select data-k="afterSec"><option value="60">1分</option><option value="120">2分</option><option value="180" selected>3分</option><option value="300">5分</option><option value="0">制限なし</option></select></label>
+      <label>ヒント<select data-k="autoHint"><option value="1" selected>自動（進み具合を見て出す）</option><option value="0">先生が送る</option></select></label>
+      <span class="mode-note">どちらか早い方で時間切れ。自動ヒントは8割くらいが正解できるように出し、時間切れの30秒前までに3つめを出します</span>
+    </div>
     <form class="create-row" id="createForm" autocomplete="off">
       <label>あいことば<input class="word-input sm" id="createWord" maxlength="12" placeholder="ひらがな・漢字で2〜12文字" spellcheck="false"></label>
       <button class="ghost" type="button" id="diceBtn">おまかせ</button>
@@ -118,9 +125,15 @@
       <div class="inv-row"><input id="inviteUrl" readonly><button class="ghost" type="button" id="inviteCopy">コピー</button></div>
     </div>
     <div class="host-only" id="waitHost" hidden>
+      <div class="time-row sm" id="waitTime">
+        <label>スタートから<select data-k="limitSec"><option value="300">5分</option><option value="480">8分</option><option value="600" selected>10分</option><option value="900">15分</option><option value="1200">20分</option><option value="0">制限なし</option></select></label>
+        <label>最初の正解から<select data-k="afterSec"><option value="60">1分</option><option value="120">2分</option><option value="180" selected>3分</option><option value="300">5分</option><option value="0">制限なし</option></select></label>
+        <label>ヒント<select data-k="autoHint"><option value="1" selected>自動（進み具合を見て出す）</option><option value="0">先生が送る</option></select></label>
+      </div>
       <button class="primary huge" type="button" id="startBtn">スタートの合図を出す</button>
       <div class="change"><select id="waitSelect"></select><button class="ghost" type="button" id="waitChange">問題を変える</button></div>
     </div>
+    <p class="hint" id="waitTimeText"></p>
     <p class="waiting-msg" id="waitMsg"><span class="dot"></span>先生の合図を待っています…</p>
     <div class="err" id="waitErr"></div>
   </div>
@@ -188,6 +201,7 @@
     <div class="card timer-card">
       <p class="eyebrow">経過時間</p>
       <div class="timer" id="timer">0:00</div>
+      <div class="time-left" id="timeLeft" hidden></div>
       <div class="stats"><div><b id="statQ">0</b><span>質問</span></div><div><b id="statG">0</b><span>回答</span></div></div>
     </div>
     <div class="card rank-card">
@@ -197,6 +211,7 @@
     <div class="card host-card" id="hostBox" hidden>
       <h3>先生のそうさ</h3>
       <button class="ghost" type="button" id="inviteCopy2">招待リンクをコピー</button>
+      <label class="auto-hint" id="autoHintBox" hidden><input type="checkbox" id="autoHintChk">ヒントを自動で出す</label>
       <div class="hint-send" id="hintSend" hidden>
         <p class="hs-title">ヒントを全員に送る <small>（中身は生徒の画面にだけ出ます）</small></p>
         <div id="hintBtns"></div>

@@ -342,7 +342,8 @@
     if (!$('createWord').value.trim()) dice();
     const btn = $('createForm').querySelector('.primary');
     btn.disabled = true;
-    const d = await api('create', { word: $('createWord').value, problemId: S.pick, mode: S.createMode, teams: Number($('teamCount').value), hostPlays: S.createMode === 'team' && $('hostPlays').checked, evSince: 0 });
+    const tv = timeVals($('createTime'));
+    const d = await api('create', Object.assign({ word: $('createWord').value, problemId: S.pick, mode: S.createMode, teams: Number($('teamCount').value), hostPlays: S.createMode === 'team' && $('hostPlays').checked, evSince: 0 }, tv));
     btn.disabled = false;
     if (!d.ok) { $('createErr').textContent = d.error; return; }
     $('createErr').textContent = '';
@@ -355,6 +356,28 @@
     const w = $('joinWord').value.trim();
     if (!w) { $('joinErr').textContent = 'あいことばを入れてね'; return; }
     enterRoom(w);
+  });
+
+  // ------------------------------------------------------------ 時間制限とヒントの自動送信
+  function timeVals(box) {
+    const o = {};
+    box.querySelectorAll('select').forEach((sel) => { o[sel.dataset.k] = sel.dataset.k === 'autoHint' ? sel.value === '1' : Number(sel.value); });
+    return o;
+  }
+  const mins = (sec) => (sec % 60 ? Math.floor(sec / 60) + '分' + (sec % 60) + '秒' : sec / 60 + '分');
+  function timeText(r) {
+    const a = [];
+    a.push(r.limitSec ? 'スタートから' + mins(r.limitSec) : 'スタートからの制限なし');
+    if (r.afterSec) a.push('最初の正解から' + mins(r.afterSec));
+    return a.join('・') + (r.limitSec && r.afterSec ? '（早い方）' : '') + '　ヒント：' + (r.autoHint ? '自動' : '先生が送る');
+  }
+  $('waitTime').querySelectorAll('select').forEach((sel) => sel.addEventListener('change', async () => {
+    const d = await api('timing', Object.assign({ word: S.room.word }, timeVals($('waitTime'))));
+    if (d.ok) applyRoom(d); else $('waitErr').textContent = d.error;
+  }));
+  $('autoHintChk').addEventListener('change', async () => {
+    const d = await api('timing', { word: S.room.word, autoHint: $('autoHintChk').checked });
+    if (d.ok) applyRoom(d);
   });
 
   // ------------------------------------------------------------ 部屋
@@ -444,6 +467,14 @@
     const pw = $('waitPlayed');
     pw.hidden = !(r.isHost && r.playedBy && r.playedBy.length);
     if (!pw.hidden) pw.textContent = 'この問題をやったことがある人：' + r.playedBy.join('、') + '（「おまかせ」にすると、まだやっていない問題をえらびます）';
+    $('waitTimeText').textContent = '時間：' + timeText(r);
+    $('waitTimeText').hidden = r.isHost;
+    const wt = $('waitTime');
+    if (!wt.contains(document.activeElement)) {
+      wt.querySelector('[data-k=limitSec]').value = String(r.limitSec);
+      wt.querySelector('[data-k=afterSec]').value = String(r.afterSec);
+      wt.querySelector('[data-k=autoHint]').value = r.autoHint ? '1' : '0';
+    }
     $('waitMode').textContent = r.mode === 'team' ? (r.teams === 1 ? 'みんなで協力' : r.teams + 'チーム対抗') : '個人戦';
     const box = $('waitPlayers');
     box.textContent = '';
@@ -590,6 +621,8 @@
     const r = S.room;
     const list = r.hostHints || [];
     $('hintSend').hidden = !r.isHost || r.phase !== 'playing' || !list.length;
+    $('autoHintBox').hidden = $('hintSend').hidden;
+    $('autoHintChk').checked = !!r.autoHint;
     const box = $('hintBtns');
     box.textContent = '';
     list.forEach((h) => {
@@ -815,6 +848,14 @@
     else t = now() - r.startAt;
     $('timer').textContent = fmt(t);
     $('timer').classList.toggle('done', !!r.me.done);
+    const tl = $('timeLeft');
+    tl.hidden = !(r.deadline && r.phase === 'playing' && !counting);
+    if (!tl.hidden) {
+      const left = r.deadline - now();
+      const byFirst = r.afterSec && (!r.limitSec || r.deadline < r.startAt + r.limitSec * 1000);
+      tl.classList.toggle('low', left < 60000);
+      tl.innerHTML = 'のこり <b>' + fmt(left) + '</b>' + (byFirst ? '<small>最初の正解から' + mins(r.afterSec) + 'で終わり</small>' : '');
+    }
     const mine = r.ranking.find((p) => p.me);
     $('statQ').textContent = r.me.done ? r.me.done.questions : mine ? mine.questions : 0;
     $('statG').textContent = r.me.done ? r.me.done.guesses : S.log.filter((x) => x.kind === 'g').length;

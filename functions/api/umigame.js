@@ -55,6 +55,8 @@ function db(env) {
       // あとから足した列（招待キー・先生も参加）。すでにあるときのエラーは気にしない
       await D.prepare('ALTER TABLE ug_rooms ADD COLUMN invite TEXT').run().catch(() => {});
       await D.prepare('ALTER TABLE ug_rooms ADD COLUMN host_plays INTEGER').run().catch(() => {});
+      // 時間制限（秒。0は制限なし）と、ヒントの自動送信
+      for (const c of ['limit_sec INTEGER', 'after_sec INTEGER', 'auto_hint INTEGER', 'hint_at INTEGER']) await D.prepare('ALTER TABLE ug_rooms ADD COLUMN ' + c).run().catch(() => {});
       await guestTable(D);
       // 読みこんだ問題（カードなど）と、出題の記録（だれがどの問題をやったか。自動では消さない）
       await D.batch([
@@ -126,6 +128,82 @@ async function pickAuto(D, room, players) {
   const min = Math.min(...cands.map((x) => used[x.id] || 0));
   const best = cands.filter((x) => (used[x.id] || 0) === min);
   return best[Math.floor(Math.random() * best.length)];
+}
+
+// ---------------------------------------------------------------- 時間制限と、ヒントの自動送信
+//  しめきり ＝「スタートから limit_sec」と「最初の正解から after_sec」の早いほう（0 は制限なし）
+const LIMITS = [0, 300, 480, 600, 900, 1200];
+const AFTERS = [0, 60, 120, 180, 300];
+const HINT_LAST = 30000; // しめきりの30秒前には、最後のヒントまで出す
+const TARGET = 0.8; // 8割くらいの人が正解できるように
+async function units(D, room, p) {
+  // 個人戦は1人ずつ、チーム対抗は1チームずつ（だれもいないチームは数えない）。進み具合は0〜100
+  const M = p ? p.steps.length : 1;
+  const found = {};
+  (await all(D, 'SELECT scope, COUNT(*) AS c FROM ug_found WHERE rid = ? GROUP BY scope', room.rid)).forEach((r) => { found[r.scope] = r.c; });
+  const pg = (scope, done) => (done ? 100 : Math.min(95, Math.round(((found[scope] || 0) / M) * 100)));
+  const players = await all(D, 'SELECT uid, team, done_time FROM ug_players WHERE rid = ?', room.rid);
+  if (room.mode === 'team') {
+    const tr = {};
+    (await all(D, 'SELECT team, done_time FROM ug_teams WHERE rid = ?', room.rid)).forEach((t) => { tr[t.team] = t.done_time; });
+    const out = [];
+    for (let t = 0; t < room.teams; t++) if (players.some((x) => x.team === t)) out.push({ done: tr[t], progress: pg('t:' + t, tr[t] != null) });
+    return out;
+  }
+  return players.filter((x) => counts(room, x)).map((x) => ({ done: x.done_time, progress: pg('u:' + x.uid, x.done_time != null) }));
+}
+export function deadlineOf(room, firstDone) {
+  if (!room.start_at) return 0;
+  const a = room.limit_sec ? room.start_at + room.limit_sec * 1000 : Infinity;
+  const b = room.after_sec && firstDone != null ? room.start_at + firstDone + room.after_sec * 1000 : Infinity;
+  const d = Math.min(a, b);
+  return Number.isFinite(d) ? d : 0;
+}
+// 次のヒントを出すか決める（出すなら true）。us：units の結果
+export function hintDue(room, us, now, total) {
+  const sent = room.hints.length;
+  if (sent >= total || now < room.start_at) return false;
+  const first = us.filter((u) => u.done != null).map((u) => u.done);
+  const end = deadlineOf(room, first.length ? Math.min(...first) : null) || room.start_at + 600000; // 制限なしのときは10分のつもりで
+  const span = Math.max(60000, end - HINT_LAST - room.start_at);
+  // ① おそくとも：しめきり30秒前に最後のヒントになるよう、等間かくで
+  if (now >= room.start_at + (span * (sent + 1)) / total) return true;
+  // ② 進み具合が足りないとき：上から8割めの人の進み具合が、時間の進みよりおくれていたら早めに出す
+  if (!us.length) return false;
+  if (us.filter((u) => u.done != null).length >= Math.ceil(us.length * TARGET)) return false;
+  const x = (now - room.start_at) / Math.max(1, end - room.start_at);
+  const gap = Math.max(40000, span * 0.12);
+  if (x < 0.2 || now - (room.hint_at || room.start_at) < gap) return false;
+  const pr = us.map((u) => u.progress).sort((a, c) => c - a);
+  const p80 = pr[Math.max(0, Math.ceil(us.length * TARGET) - 1)];
+  return p80 < x * 100 - 10;
+}
+// 毎回の通信で：時間切れなら終わりにする／必要ならヒントを自動で出す
+async function clockTick(D, room, p) {
+  const now = Date.now();
+  if (room.phase !== 'playing' || !room.start_at || now < room.start_at) return;
+  if (!room.limit_sec && !room.after_sec && !room.auto_hint) return;
+  const us = await units(D, room, p);
+  const first = us.filter((u) => u.done != null).map((u) => u.done);
+  const dl = deadlineOf(room, first.length ? Math.min(...first) : null);
+  if (dl && now >= dl) {
+    if (await run(D, "UPDATE ug_rooms SET phase = 'ended', ended_at = ? WHERE key = ? AND phase = 'playing' AND rid = ?", dl, room.key, room.rid)) {
+      await addEvent(D, room.rid, 'end', '⏰ 時間切れ！ 真相が開きます');
+    }
+    room.phase = 'ended';
+    room.ended_at = dl;
+    return;
+  }
+  if (room.auto_hint && p && hintDue(room, us, now, p.hints.length)) {
+    const lv = [1, 2, 3].slice(0, p.hints.length).find((l) => !room.hints.includes(l));
+    if (!lv) return;
+    const next = room.hints.concat([lv]);
+    if (await run(D, 'UPDATE ug_rooms SET hints = ?, hint_at = ? WHERE key = ? AND hints = ? AND rid = ?', JSON.stringify(next), now, room.key, JSON.stringify(room.hints), room.rid)) {
+      await addEvent(D, room.rid, 'hint', `ヒント${lv} が出た！`);
+    }
+    room.hints = next;
+    room.hint_at = now;
+  }
 }
 
 async function getRoom(D, n) {
@@ -220,9 +298,12 @@ async function view(D, room, s, b) {
   const allDone = active.length > 0 && active.every((x) => x.done);
 
   const isHost = room.host_id === s.id;
+  const firstDone = (rk) => { const ts = rk.filter((x) => x.done).map((x) => x.done.time); return ts.length ? Math.min(...ts) : null; };
   const out = {
     word: room.word, rid: room.rid, phase: room.phase, mode: room.mode, teams: room.teams,
     startAt: room.start_at || 0, endedAt: room.ended_at || 0, host: room.host_name, isHost,
+    limitSec: room.limit_sec || 0, afterSec: room.after_sec || 0, autoHint: !!room.auto_hint,
+    deadline: deadlineOf(room, firstDone(ranking)),
     problem: p ? publicProblem(p, room.phase !== 'waiting') : autoInfo(room.problem),
     players: players.map((x) => ({ name: x.name, role: x.role, me: x.uid === s.id, team: x.team })),
     ranking,
@@ -475,10 +556,13 @@ export async function onRequestPost({ request, env }) {
     const room = {
       key: n, rid: newRid(), word: String(b.word).normalize('NFKC').replace(/\s+/g, '').slice(0, 12), problem: p.id,
       host_id: s.id, host_name: String(s.name || '先生'), mode, teams, phase: 'waiting', start_at: 0, ended_at: 0, hints: [], created: Date.now(),
-      invite: newInvite(), host_plays: b.hostPlays ? 1 : 0
+      invite: newInvite(), host_plays: b.hostPlays ? 1 : 0,
+      limit_sec: LIMITS.includes(Number(b.limitSec)) ? Number(b.limitSec) : 600,
+      after_sec: AFTERS.includes(Number(b.afterSec)) ? Number(b.afterSec) : 180,
+      auto_hint: b.autoHint === false ? 0 : 1
     };
-    await run(D, 'INSERT OR REPLACE INTO ug_rooms (key, rid, word, problem, host_id, host_name, mode, teams, phase, start_at, ended_at, hints, created, invite, host_plays) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      room.key, room.rid, room.word, room.problem, room.host_id, room.host_name, room.mode, room.teams, room.phase, 0, 0, '[]', room.created, room.invite, room.host_plays);
+    await run(D, 'INSERT OR REPLACE INTO ug_rooms (key, rid, word, problem, host_id, host_name, mode, teams, phase, start_at, ended_at, hints, created, invite, host_plays, limit_sec, after_sec, auto_hint, hint_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
+      room.key, room.rid, room.word, room.problem, room.host_id, room.host_name, room.mode, room.teams, room.phase, 0, 0, '[]', room.created, room.invite, room.host_plays, room.limit_sec, room.after_sec, room.auto_hint);
     await ensurePlayer(D, room, s);
     return reply(room);
   }
@@ -487,6 +571,7 @@ export async function onRequestPost({ request, env }) {
   if (!room) return fail('そのあいことばの部屋は見つかりません。あいことばを確かめてね', 404);
   let p = await getProblem(D, room.problem);
   const host = room.host_id === s.id;
+  await clockTick(D, room, p).catch((e) => console.log('umigame clock error', e.message));
 
   if (action === 'join') { await ensurePlayer(D, room, s); return reply(room); }
   if (action === 'state') return reply(room);
@@ -544,7 +629,17 @@ export async function onRequestPost({ request, env }) {
     const rid = newRid();
     await run(D, 'INSERT OR IGNORE INTO ug_players (rid, uid, name, role, team, joined) SELECT ?, uid, name, role, NULL, ? FROM ug_players WHERE rid = ?', rid, Date.now(), room.rid);
     Object.assign(room, { rid, problem: np.id, phase: 'waiting', start_at: 0, ended_at: 0, hints: [] });
-    await run(D, "UPDATE ug_rooms SET rid = ?, problem = ?, phase = 'waiting', start_at = 0, ended_at = 0, hints = '[]' WHERE key = ?", rid, np.id, n);
+    await run(D, "UPDATE ug_rooms SET rid = ?, problem = ?, phase = 'waiting', start_at = 0, ended_at = 0, hints = '[]', hint_at = 0 WHERE key = ?", rid, np.id, n);
+    return reply(room);
+  }
+  // 先生：時間制限・ヒントの自動送信を変える（始まる前でも、とちゅうでも）
+  if (action === 'timing') {
+    if (!host) return fail('先生だけが使えます', 403);
+    if (room.phase === 'ended') return fail('この問題は終わりました');
+    if (b.limitSec != null && LIMITS.includes(Number(b.limitSec))) room.limit_sec = Number(b.limitSec);
+    if (b.afterSec != null && AFTERS.includes(Number(b.afterSec))) room.after_sec = Number(b.afterSec);
+    if (b.autoHint != null) room.auto_hint = b.autoHint ? 1 : 0;
+    await run(D, 'UPDATE ug_rooms SET limit_sec = ?, after_sec = ?, auto_hint = ? WHERE key = ?', room.limit_sec, room.after_sec, room.auto_hint, n);
     return reply(room);
   }
   if (action === 'hint') {
@@ -554,7 +649,7 @@ export async function onRequestPost({ request, env }) {
     if (!p || !p.hints[lv - 1]) return fail('ヒントをえらんでね');
     if (!room.hints.includes(lv)) {
       room.hints.push(lv);
-      await run(D, 'UPDATE ug_rooms SET hints = ? WHERE key = ?', JSON.stringify(room.hints), n);
+      await run(D, 'UPDATE ug_rooms SET hints = ?, hint_at = ? WHERE key = ?', JSON.stringify(room.hints), Date.now(), n);
       await addEvent(D, room.rid, 'hint', `先生から ヒント${lv} が出た！`);
     }
     return reply(room);
