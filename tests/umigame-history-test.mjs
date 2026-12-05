@@ -72,3 +72,25 @@ r = await U({ action: 'unplay', rec: c1.players[0].rec }, T);
 r = await U({ action: 'history' }, T);
 ok(r.problems.find((p) => p.id === 'card01').players.length === c1.players.length - 1, '記録を1つ消せる');
 sql('DELETE FROM ug_rooms');
+
+// 前に出した問題で、いまの参加者が全員まだのものを優先
+{
+  const more = await logins(6);
+  await U({ action: 'importProblems', problems: [4, 5, 6, 7].map((i) => mk(i)) }, more.T);
+  // kid5 だけが card04 をやったことにする
+  await U({ action: 'create', word: 'ゆうせんのへや', problemId: 'card04' }, more.T);
+  await U({ action: 'join', word: 'ゆうせんのへや' }, more.S[4]);
+  await U({ action: 'start', word: 'ゆうせんのへや' }, more.T);
+  await U({ action: 'end', word: 'ゆうせんのへや' }, more.T);
+  // kid6 だけの部屋でおまかせ → card04（前に出した・kid6はまだ）が選ばれる
+  let picks = new Set();
+  for (let i = 0; i < 6; i++) {
+    const w = 'ゆうせんの' + ['あ', 'い', 'う', 'え', 'お', 'か'][i];
+    await U({ action: 'create', word: w, problemId: 'auto:card' }, more.T);
+    await U({ action: 'join', word: w }, more.S[5]);
+    const x = await U({ action: 'start', word: w }, more.T);
+    picks.add(x.room.problem.id);
+    sql('DELETE FROM ug_played WHERE rid = ?', x.room.rid);
+  }
+  ok(picks.size >= 1 && [...picks].every((id) => ['card01', 'card02', 'card03', 'card04'].includes(id)), '前に出したことがある問題（参加者は全員まだ）を、まだだれにも出していない問題より優先する');
+}

@@ -115,18 +115,27 @@ async function markPlayed(D, room, list) {
   const st = list.filter((pl) => counts(room, pl)).map((pl) => D.prepare('INSERT OR IGNORE INTO ug_played (problem, pkey, name, at, word, rid) VALUES (?, ?, ?, ?, ?, ?)').bind(room.problem, pkeyOf(pl), pl.name, Date.now(), room.word, room.rid));
   if (st.length) await D.batch(st);
 }
-// おまかせ：参加している人がやったことのある人数が、いちばん少ない問題（同じならばらばら）
+// おまかせ：参加している人（先生はのぞく）がだれもやっていない問題をえらぶ
+//  ① 前に出したことがある問題で、いまの参加者は全員まだのもの（いちばん優先）
+//  ② だれにも出したことがない問題
+//  ③ 全部だれかがやっていたら、やったことがある人がいちばん少ない問題
 async function pickAuto(D, room, players) {
   const set = AUTO[room.problem];
   let cands = (await problemList(D)).filter((x) => x.kids !== false && (!set || x.set === set));
   if (!cands.length) cands = await problemList(D);
-  const keys = players.filter((pl) => counts(room, pl)).map(pkeyOf);
+  const keys = players.filter((pl) => counts(room, pl) && pl.role !== 'teacher').map(pkeyOf);
   const used = {};
   if (keys.length) {
     for (const r of await all(D, `SELECT problem, COUNT(DISTINCT pkey) AS c FROM ug_played WHERE pkey IN (${keys.map(() => '?').join(',')}) GROUP BY problem`, ...keys)) used[r.problem] = r.c;
   }
-  const min = Math.min(...cands.map((x) => used[x.id] || 0));
-  const best = cands.filter((x) => (used[x.id] || 0) === min);
+  const asked = new Set((await all(D, 'SELECT DISTINCT problem FROM ug_played')).map((r) => r.problem));
+  const fresh = cands.filter((x) => !used[x.id]);
+  let best = fresh.filter((x) => asked.has(x.id));
+  if (!best.length) best = fresh;
+  if (!best.length) {
+    const min = Math.min(...cands.map((x) => used[x.id] || 0));
+    best = cands.filter((x) => (used[x.id] || 0) === min);
+  }
   return best[Math.floor(Math.random() * best.length)];
 }
 
