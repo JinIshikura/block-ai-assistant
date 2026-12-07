@@ -53,7 +53,7 @@
       <label class="show"><input type="checkbox" class="showpw"> パスワードを表示する</label>
       <div class="err"></div>
       <button class="go" type="submit">ログイン</button>
-      <p style="font-size:12px;margin:0">教室の時間は、学習のようすを知るために、Chromeの画面と、Scratchからはなれた時間を記録します。</p>
+      <p style="font-size:12px;margin:0">教室の時間（先生が決めた時間）だけ、学習のようすを知るために、ブラウザの画面・Scratchからはなれた時間・学習や作品づくりのようす・AIへの質問を記録します。それ以外の時間は記録しません。</p>
       <button class="sub back" type="button"></button>
     </form>
     <form class="box f-change" hidden autocomplete="off">

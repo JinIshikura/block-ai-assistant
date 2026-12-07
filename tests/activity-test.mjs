@@ -10,6 +10,9 @@ const USERS = { async get(k) { return store.has(k) ? store.get(k) : null; }, asy
 const sql = new DatabaseSync(':memory:');
 const stmt = (q, args = []) => ({ bind: (...a) => stmt(q, a), run: async () => { sql.prepare(q).run(...args); return { success: true }; }, all: async () => ({ results: sql.prepare(q).all(...args) }), first: async () => sql.prepare(q).get(...args) || null });
 const MON = { prepare: (q) => stmt(q), batch: async (list) => { for (const x of list) await x.run(); return []; } };
+// 教室の時間：テストを動かす日の終日にしておく（最後に「時間外」をためす）
+const today = new Date(Date.now() + 9 * 3600e3).getUTCDay();
+store.set('cfg:monitor', JSON.stringify({ day: today, start: '00:00', end: '23:59', awaySec: 60, enabled: true }));
 const env = { USERS, MON, TEACHER_ID: 'sensei', TEACHER_PASSWORD: 'pw-123456', ANTHROPIC_API_KEY: 'test' };
 // course.json と AI をまねる
 let aiPrompt = null;
@@ -68,4 +71,24 @@ ok(o.status === 204 && o.headers.get('access-control-allow-credentials') === 'tr
 const msgs = JSON.stringify(aiPrompt.messages) + JSON.stringify(aiPrompt.system);
 ok(/ドラゴン/.test(msgs) && /点数などを覚えておく仕組み/.test(msgs) && /ぶつかったかどうか/.test(msgs), 'AIには、自由制作で加えたもの（キャラクター・仕組み）をわかる言葉でわたす');
 ok(/自由時間/.test(msgs) && !/集中のようす/.test(msgs), '自由時間の遊びは報告文に入れない（見守りの時間はAIにわたさない）');
+
+// 教室の時間の外では、何も残さない（家で使っているとき）
+{
+  const cnt = () => sql.prepare('SELECT COUNT(*) AS c FROM act').get().c;
+  store.set('cfg:monitor', JSON.stringify({ day: (today + 3) % 7, start: '00:00', end: '23:59', awaySec: 60, enabled: true }));
+  const before = cnt();
+  const pr = await A({ action: 'record', ex: 'l2e1', ok: true }, S);
+  ok(pr.ok && pr.progress.cleared.l2e1, '時間外でも、進み具合は保存する（続きから学べる）');
+  let x = await C({ action: 'log', kind: 'project', pid: '999', title: 'いえ', blocks: 5, sprites: 1 }, { cookie: S, origin: 'https://scratch.mit.edu', ct: 'text/plain' });
+  ok(x.skipped === 'not-class-time', '時間外の作品のようすは保存しない');
+  x = await C({ action: 'log', kind: 'ai', q: '家での質問' }, { token: S });
+  ok(x.skipped === 'not-class-time', '時間外のAIへの質問は保存しない');
+  ok(cnt() === before, '時間外は、学習・作品・AIの記録が1件も増えない');
+  store.set('cfg:monitor', JSON.stringify({ day: today, start: '00:00', end: '23:59', awaySec: 60, enabled: false }));
+  await A({ action: 'record', ex: 'l2e2', ok: true }, S);
+  ok(cnt() === before, '「記録する」を外すと、教室の時間でも残さない');
+  store.set('cfg:monitor', JSON.stringify({ day: (today + 3) % 7, start: '00:00', end: '23:59', awaySec: 60, enabled: true }));
+  const day = await C({ action: 'day', id: 'kid1', date: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10) }, { token: T });
+  ok(!day.facts.learn.some((e) => e.ex === 'l2e1'), '時間外にクリアした問題は、報告に入らない');
+}
 process.exit();

@@ -76,6 +76,15 @@ ok(r.cmd === null, 'えらばれていない生徒のPCには届かない');
 await M({ action: 'cancelOpen' }, T);
 r = await M({ action: 'cmdStatus' }, T);
 ok(r.cmd === null, '取り消せる');
+// 教室の時間の外では、ページを開かせない・受けとらない
+await M({ action: 'sendOpen', url: 'https://block-ai-assistant.pages.dev/portal/', targets: 'all' }, T);
+await M({ action: 'setConfig', day: other, start: '00:00', end: '23:59', awaySec: 60 }, T);
+r = await M({ action: 'cmd' }, S);
+ok(r.cmd === null, '時間外は、出ていた指示も生徒のPCに届かない');
+r = await M({ action: 'sendOpen', url: 'https://example.com/', targets: 'all' }, T);
+ok(!r.ok && /教室の時間/.test(r.error), '時間外は、先生も開かせる指示を出せない');
+await M({ action: 'cancelOpen' }, T);
+await M({ action: 'setConfig', day: d.getUTCDay(), start: '00:00', end: '23:59', awaySec: 30 }, T);
 // 30日より古い記録は、日付一覧を開いたときに消える
 sql.prepare("INSERT INTO shots (sid, date, t, url, title, img) VALUES ('kid1', '2020-01-01', '100000', '', '', x'00')").run();
 r = await M({ action: 'days', id: 'kid1' }, T);

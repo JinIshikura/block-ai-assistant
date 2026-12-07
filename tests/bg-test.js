@@ -65,6 +65,10 @@ const act = async () => { for (const f of L.act) await f({}); await new Promise(
   // 先生が開かせたいページ
   startTabs = [{ id: 1, url: 'https://scratch.mit.edu/projects/1/editor' }]; tabOps.length = 0; local.mtoken = local.mtoken || 'tok';
   cmdNow = { id: 'c1', url: 'https://block-ai-assistant.pages.dev/portal/' };
+  active = false; now += 4 * 60e3; posts.length = 0;
+  for (const f of L.alarm) await f({ name: 'cmd' }); await new Promise((r) => setTimeout(r, 50));
+  ok(!posts.some((p) => p.action === 'cmd') && tabOps.length === 0, '教室の時間外は、先生の指示を聞きにいかない（ページも開かない）');
+  active = true; now += 4 * 60e3;
   for (const f of L.alarm) await f({ name: 'cmd' }); await new Promise((r) => setTimeout(r, 50));
   ok(tabOps.some((o) => o[0] === 'create' && o[1] === cmdNow.url) && posts.some((p) => p.action === 'cmdAck' && p.id === 'c1'), '先生の指示のページを新しいタブで開き、開いたことを知らせる');
   tabOps.length = 0;

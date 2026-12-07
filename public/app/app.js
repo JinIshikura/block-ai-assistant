@@ -1749,7 +1749,7 @@
     renderMic();
     renderQuota();
     $('.disclose').textContent = 'AIのアシスタントです（人ではありません）。まちがえることもあるよ。名前や住所は書かないでね。' +
-      (settings.logOn && settings.logUrl ? '会話は先生が読むことがあるよ。' : '');
+      (settings.logOn && settings.logUrl ? '教室の時間の会話は、先生が読むことがあるよ。' : '');
     const ok = allowedNow();
     const ct = $('.closed-time');
     ct.classList.toggle('hidden', ok);
@@ -2922,8 +2922,17 @@
   }
 
   // 会話の記録をスプレッドシートへ（送るのは background。失敗したら次の機会に送り直す）
-  function sendLog(row) {
+  //  教室の時間（先生の管理画面「見守り」で設定）の中だけ送る。家で使っているときは送らない
+  let classAt = 0, classOn = false;
+  async function classNow() {
+    if (Date.now() - classAt < 3 * 60e3) return classOn;
+    try { const c = await fetch('/api/monitor?action=config', { cache: 'no-store' }).then((r) => r.json()); classOn = !!(c && c.active); } catch (e) { classOn = false; }
+    classAt = Date.now();
+    return classOn;
+  }
+  async function sendLog(row) {
     if (!settings.logOn || !settings.logUrl || !alive()) return;
+    if (!(await classNow())) return;
     const full = Object.assign({
       time: new Date().toISOString(),
       pc: settings.pcName || '',

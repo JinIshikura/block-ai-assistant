@@ -3,9 +3,9 @@
 //  POST /api/monitor { action, ... } … 生徒：shot / away、先生：days / list / img / setConfig
 //  保存：スクショと離れた記録は D1（バインド名 MON。カード登録なしで使える）、設定は KV（USERS）。30日で消す
 import { getSession, getUser } from '../../lib/auth.js';
+import { jst, getClassCfg as getCfg, inClass as isActive } from '../../lib/classtime.js';
 
 const KEEP_DAYS = 30;
-const DEFAULT_CFG = { day: 0, start: '10:00', end: '12:00', awaySec: 60, enabled: true };
 const DAY_JP = ['日', '月', '火', '水', '木', '金', '土'];
 
 function json(obj, status) {
@@ -13,20 +13,6 @@ function json(obj, status) {
 }
 const fail = (m, s) => json({ ok: false, error: m }, s || 400);
 
-// 日本の時刻
-function jst(ms) {
-  const d = new Date((ms || Date.now()) + 9 * 3600e3);
-  const p = (n) => String(n).padStart(2, '0');
-  return { day: d.getUTCDay(), date: d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()), hm: p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()), hms: p(d.getUTCHours()) + p(d.getUTCMinutes()) + p(d.getUTCSeconds()) };
-}
-async function getCfg(env) {
-  try { const raw = await env.USERS.get('cfg:monitor'); return Object.assign({}, DEFAULT_CFG, raw ? JSON.parse(raw) : {}); } catch (e) { return Object.assign({}, DEFAULT_CFG); }
-}
-function isActive(cfg, ms) {
-  if (!cfg.enabled) return false;
-  const t = jst(ms);
-  return t.day === Number(cfg.day) && t.hm >= cfg.start && t.hm < cfg.end;
-}
 // D1 の表（なければ作る）
 let ready = null;
 function db(env) {
@@ -95,6 +81,7 @@ export async function onRequestPost({ request, env }) {
   // ---- 先生が開かせたいページ（生徒のPCの拡張機能が30秒おきに見にくる） ----
   if (b.action === 'cmd') {
     if (s.role !== 'student') return json({ ok: true, cmd: null });
+    if (!isActive(cfg)) return json({ ok: true, cmd: null }); // 教室の時間の外では、先生からページを開かせない
     const c = await readCmd(env);
     if (!c || Date.now() > c.until || (c.targets !== 'all' && !c.targets.includes(s.id))) return json({ ok: true, cmd: null });
     return json({ ok: true, cmd: { id: c.id, url: c.url } });
@@ -113,6 +100,7 @@ export async function onRequestPost({ request, env }) {
   // ---- ここから先生だけ ----
   if (s.role !== 'teacher') return fail('先生だけが使えます', 403);
   if (b.action === 'sendOpen') {
+    if (!isActive(cfg)) return fail('生徒のPCでページを開けるのは、教室の時間（見守りで設定した時間）だけです');
     let u;
     try { u = new URL(String(b.url || '').trim()); } catch (e) { return fail('URLを正しく入れてください（https:// から）'); }
     if (!/^https?:$/.test(u.protocol)) return fail('http:// か https:// のページだけ開けます');

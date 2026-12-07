@@ -94,11 +94,12 @@ chrome.tabs.onUpdated.addListener((id, info, tab) => { if (tab.active && (info.u
 chrome.windows.onFocusChanged.addListener(() => { check(); });
 
 chrome.alarms.create('tick', { periodInMinutes: 1 });
-// 先生が開かせたいページ：30秒おきにサーバーへ聞きにいき、新しい指示があれば新しいタブで開く（いまのタブは閉じない）
+// 先生が開かせたいページ（教室の時間だけ）：30秒おきにサーバーへ聞きにいき、新しい指示があれば新しいタブで開く（いまのタブは閉じない）
 chrome.alarms.create('cmd', { periodInMinutes: 0.5 });
 async function checkCmd() {
   try {
     if (!(await token())) return;
+    if (!(await isOn())) return; // 教室の時間の外では、サーバーに聞きにいかない
     const d = await post({ action: 'cmd' });
     const c = d && d.cmd;
     if (!c || !/^https?:\/\//.test(c.url)) return;

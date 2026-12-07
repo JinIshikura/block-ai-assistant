@@ -113,7 +113,7 @@
   </section>
   <section class="card admin hidden mon">
     <h2>見守り（教室の時間だけ記録）</h2>
-    <div class="note" style="margin-bottom:8px">拡張機能 0.13 以上を入れたPCで、生徒がログインしているときだけ記録します。記録中は、生徒の画面に「記録しています」と表示されます。記録は30日で自動的に消えます。</div>
+    <div class="note" style="margin-bottom:8px">ここで決めた「教室の時間」の中だけ、生徒がログインしているときに記録します（画面・離れた記録・保護者報告用の学習／作品／AI相談の記録）。教室の時間の外では何も残しません。「記録する」を外すと、すべての記録と「ページを開く」が止まります。記録中は、生徒の画面に「記録しています」と表示されます。記録は30日で自動的に消えます。</div>
     <form class="monf row" style="align-items:flex-end">
       <label style="flex:0 1 110px">曜日<select name="day" style="font:inherit;border:1.5px solid #C5CCD6;border-radius:8px;min-height:40px;padding:0 8px"><option value="0">日曜</option><option value="1">月曜</option><option value="2">火曜</option><option value="3">水曜</option><option value="4">木曜</option><option value="5">金曜</option><option value="6">土曜</option></select></label>
       <label style="flex:0 1 120px">始まり<input name="start" type="time"></label>
@@ -132,7 +132,7 @@
   </section>
   <section class="card admin hidden pushsec">
     <h2>生徒のPCでページを開く</h2>
-    <div class="note" style="margin-bottom:8px">URLを入れて「開かせる」を押すと、生徒のPCで30秒以内にそのページが新しいタブで開きます（いま開いているタブはそのまま）。指示は10分間有効です。生徒がログインしていて、拡張機能 0.19 以降のPCだけで動きます。</div>
+    <div class="note" style="margin-bottom:8px">URLを入れて「開かせる」を押すと、生徒のPCで30秒以内にそのページが新しいタブで開きます（いま開いているタブはそのまま）。指示は10分間有効です。教室の時間（上の見守りで設定）の中だけ使えます。生徒がログインしていて、拡張機能 0.19 以降のPCだけで動きます。</div>
     <label>開くページのURL<input class="purl" placeholder="https://" autocomplete="off" spellcheck="false"></label>
     <div class="row" style="margin-top:6px"><button class="pq" type="button" data-u="https://block-ai-assistant.pages.dev/portal/">ポータル</button><button class="pq" type="button" data-u="https://scratch.mit.edu/projects/editor/">Scratch（新しい作品）</button><button class="pq" type="button" data-u="https://scratch.mit.edu/mystuff/">Scratch（私の作品）</button></div>
     <div class="row" style="margin-top:10px"><label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="ptg" value="all" checked style="width:auto;min-height:0">全員</label><label style="flex-direction:row;align-items:center;gap:6px"><input type="radio" name="ptg" value="pick" style="width:auto;min-height:0">えらんだ生徒だけ</label></div>

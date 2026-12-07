@@ -5,6 +5,7 @@
 //   先生：days（記録のある日）/ day（その日の記録と、保存した報告文）/ report（報告文を作る）/ save（直した報告文を保存）
 import { getSession, getUser } from '../../lib/auth.js';
 import { actDb, cleanupAct, jstDate } from '../../lib/activity.js';
+import { getClassCfg, inClass } from '../../lib/classtime.js';
 
 const SCRATCH = 'https://scratch.mit.edu';
 const MODEL = 'claude-sonnet-5-5';
@@ -36,6 +37,8 @@ export async function onRequestPost({ request, env }) {
   if (b.action === 'log') {
     if (s.role !== 'student') return json(request, { ok: true, skipped: 'teacher' });
     if (!(await getUser(env, s.id))) return fail('ログインしてね', 401);
+    // 教室の時間の外（家で使っているときなど）は、何も残さない
+    if (!inClass(await getClassCfg(env))) return json(request, { ok: true, skipped: 'not-class-time' });
     const D = await actDb(env);
     if (!D) return json(request, { ok: true, skipped: 'no-storage' });
     const now = Date.now();
@@ -75,7 +78,8 @@ export async function onRequestPost({ request, env }) {
     const r = await D.prepare('SELECT DISTINCT date FROM act WHERE sid = ? UNION SELECT date FROM reports WHERE sid = ?').bind(id, id).all();
     const set = new Set((r.results || []).map((x) => x.date));
     const p = await progress(env, id);
-    Object.values(p.cleared || {}).forEach((t) => { if (Number(t) > 1e12 && Date.now() - t < 30 * 86400e3) set.add(jstDate(Number(t))); });
+    const cfg = Object.assign({}, await getClassCfg(env), { enabled: true });
+    Object.values(p.cleared || {}).forEach((t) => { if (Number(t) > 1e12 && Date.now() - t < 30 * 86400e3 && inClass(cfg, Number(t))) set.add(jstDate(Number(t))); });
     return json(request, { ok: true, days: [...set].sort().reverse() });
   }
   const date = String(b.date || '');
@@ -125,8 +129,9 @@ async function collect(env, D, request, id, date) {
   // 学習モード
   const idx = await courseIndex(request);
   const p = await progress(env, id);
+  const cfg = await getClassCfg(env);
   const learnEv = ev.filter((e) => e.kind === 'learn');
-  const cleared = Object.entries(p.cleared || {}).filter(([, t]) => Number(t) > 1e12 && jstDate(Number(t)) === date).map(([ex]) => ex);
+  const cleared = Object.entries(p.cleared || {}).filter(([, t]) => Number(t) > 1e12 && jstDate(Number(t)) === date && inClass(Object.assign({}, cfg, { enabled: true }), Number(t))).map(([ex]) => ex);
   const tried = [...new Set(learnEv.map((e) => e.ex))];
   const exIds = [...new Set(cleared.concat(tried))];
   const learn = exIds.map((ex) => {
