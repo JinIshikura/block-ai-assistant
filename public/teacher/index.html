@@ -44,6 +44,18 @@
   table.prog td.none { color: #9AA1AB; }
   table.prog th.step { background: #F3EFFC; color: var(--pd); }
   .hidden { display: none !important; }
+  .stk { display: flex; flex-wrap: wrap; gap: 10px; }
+  .stk .hk { border: 2px solid #FCA5A5; background: #FEF2F2; border-radius: 10px; padding: 8px 12px; min-width: 220px; font-size: 14px; }
+  .stk .hk b { font-size: 15px; }
+  .stk .hk .m { font-size: 13px; color: #7F1D1D; margin-top: 2px; }
+  table.hard { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.hard th { text-align: left; color: var(--sub); border-bottom: 2px solid var(--line); padding: 6px 8px; white-space: nowrap; }
+  table.hard td { border-bottom: 1px solid #F1F2F4; padding: 7px 8px; vertical-align: top; }
+  .bar { height: 8px; background: #E5E7EB; border-radius: 4px; overflow: hidden; width: 70px; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .bar i { display: block; height: 100%; background: #16A34A; }
+  .etag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #FEF3C7; color: #92400E; margin: 0 4px 2px 0; white-space: nowrap; }
+  .aiq { font-size: 14px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+  .aiq .c { color: var(--sub); font-size: 12px; margin-left: 6px; }
   /* 配布用カード（印刷） */
   .slips { display: none; }
   @media print {
@@ -110,6 +122,19 @@
     </div>
     <div class="note" style="margin-bottom:8px">数字は「クリアした演習 / 演習の数」。数字にマウスをのせると、演習ごとのようすと判定した回数が出ます。最後に学習した日時も見られます。</div>
     <div style="overflow-x:auto"><table class="prog"></table></div>
+  </section>
+  <section class="card admin hidden ana">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h2 style="margin:0">つまずき分析</h2>
+      <div class="row" style="align-items:center"><select class="aday" style="font:inherit;border:1.5px solid #C5CCD6;border-radius:8px;min-height:40px;padding:0 8px"><option value="30">この30日</option><option value="90">この90日</option><option value="730">ぜんぶ</option></select><button class="aload" type="button">更新</button></div>
+    </div>
+    <div class="note" style="margin-bottom:8px">学習モードの記録から作ります（教室の時間の記録だけ）。「むずかしい問題」は名前を外した集計で、教材を直すために長く残します。書いたコードは残していません。</div>
+    <h3 style="font-size:15px;margin:10px 0 6px">いま困っている子 <span class="note">（この15分で、同じ問題を3回以上まちがえている子。30秒ごとに更新）</span></h3>
+    <div class="stk"></div>
+    <h3 style="font-size:15px;margin:16px 0 6px">むずかしい問題 <span class="note">（1人あたりの挑戦回数が多い順）</span></h3>
+    <div style="overflow-x:auto"><table class="hard"></table></div>
+    <h3 style="font-size:15px;margin:16px 0 6px">AIへの質問 <span class="note">（レッスンごと・名前なし・この30日）</span></h3>
+    <div class="aiqs"></div>
   </section>
   <section class="card admin hidden mon">
     <h2>見守り（教室の時間だけ記録）</h2>
@@ -192,6 +217,7 @@
     load();
     loadProgress();
     loadMonitor();
+    loadAnalysis();
   }
 
   $('.loginf').addEventListener('submit', async (e) => {
@@ -470,6 +496,64 @@
     });
   }
   $('.preload').addEventListener('click', loadProgress);
+
+  // つまずき分析
+  const ERR_JP = { colon: 'コロン（:）わすれ', indent: '字下げ', paren: 'かっこ・" " のペア', eq: '= と == のまちがい', zen: '全角の文字', name: '名前のつづり', syntax: '書き方', judge: '動きが目標とちがう' };
+  let exInfo = null;
+  async function courseInfo() {
+    if (exInfo) return exInfo;
+    if (!course) { try { course = await fetch('/learn/course.json', { cache: 'no-cache' }).then((r) => r.json()); } catch (e) { return {}; } }
+    exInfo = {};
+    course.steps.forEach((st) => st.lessons.forEach((l) => {
+      const short = l.title.replace(/^レッスン(\d+)[\s　]+/, 'L$1 ').replace(/^(道場\d+)[\s　]+/, '$1 ');
+      l.exercises.forEach((e, i) => { const q = e.type === 'quiz'; const n = l.exercises.slice(0, i + 1).filter((x) => (x.type === 'quiz') === q).length; exInfo[e.id] = { lesson: l, short, label: short + '　' + (q ? 'えらぶ' : '演習') + n, title: e.title, quiz: q, answer: e.answer }; });
+      (l.extra || []).forEach((e, i) => { exInfo[e.id] = { lesson: l, short, label: short + '　おかわり' + (i + 1), title: e.title }; });
+    }));
+    return exInfo;
+  }
+  const esc3 = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  async function loadStuck() {
+    const info = await courseInfo();
+    const d = await api({ action: 'stuck' }, '/api/activity');
+    const box = $('.stk');
+    if (!d.ok) return;
+    if (!d.stuck.length) { box.innerHTML = '<div class="note">いまはいません。</div>'; return; }
+    box.innerHTML = d.stuck.map((x) => {
+      const i = info[x.ex] || { label: x.ex, title: '' };
+      return '<div class="hk"><b>' + esc3(x.name) + ' さん</b>　' + esc3(i.label) + '<div class="m">' + esc3(i.title) + '</div><div class="m">' + x.min + '分で' + x.fails + '回まちがい' + (x.err ? '・多いのは「' + esc3(ERR_JP[x.err] || x.err) + '」' : '') + (x.hints ? '・ヒント' + x.hints + '回' : '') + '</div></div>';
+    }).join('');
+  }
+  async function loadAnalysis() {
+    loadStuck();
+    const info = await courseInfo();
+    const d = await api({ action: 'analysis', days: Number($('.aday').value) }, '/api/activity');
+    if (!d.ok) return;
+    const rows = d.stats.filter((r) => r.starts > 0 && info[r.ex]).map((r) => {
+      const i = info[r.ex];
+      const errs = Object.keys(ERR_JP).map((k) => [k, r['e_' + k] || 0]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 2);
+      let tags = errs.map((x) => '<span class="etag">' + esc3(ERR_JP[x[0]]) + ' ' + x[1] + '</span>').join('');
+      if (i.quiz) {
+        const picks = [0, 1, 2, 3].map((k) => [k, r['p' + k] || 0]).filter((x) => x[0] !== i.answer && x[1] > 0).sort((a, b) => b[1] - a[1]);
+        tags = picks.length ? '<span class="etag">「' + 'ABCD'[picks[0][0]] + '」をえらぶ子が多い（' + picks[0][1] + '回）</span>' : '';
+      }
+      const sec = r.firsts ? Math.round((r.secfirst || 0) / r.firsts) : 0;
+      return { i, r, avg: r.tries / r.starts, rate: Math.min(1, r.firsts / r.starts), hint: r.firsts ? (r.hintfirst || 0) / r.firsts : 0, sec, tags };
+    }).sort((a, b) => b.avg - a.avg).slice(0, 12);
+    const tb = $('.hard');
+    if (!rows.length) { tb.innerHTML = '<tr><td class="note">まだ記録がありません。授業で学習モードを使うと、ここに出ます。</td></tr>'; }
+    else {
+      tb.innerHTML = '<tr><th>問題</th><th>挑戦した人</th><th>クリアした割合</th><th>平均の挑戦</th><th>ヒントを見た割合</th><th>クリアまでの時間</th><th>多いまちがい</th></tr>' + rows.map((x) =>
+        '<tr><td>' + esc3(x.i.label) + '<div class="note">' + esc3(x.i.title) + '</div></td><td>' + x.r.starts + '人</td><td style="white-space:nowrap"><span class="bar"><i style="width:' + Math.round(x.rate * 100) + '%"></i></span>' + Math.round(x.rate * 100) + '%</td><td>' + x.avg.toFixed(1) + '回</td><td>' + Math.round(x.hint * 100) + '%</td><td>' + (x.sec ? (x.sec >= 60 ? Math.floor(x.sec / 60) + '分' : '') + (x.sec % 60) + '秒' : '－') + '</td><td>' + (x.tags || '－') + '</td></tr>').join('');
+    }
+    const by = {};
+    d.ai.forEach((a) => { const i = info[a.ex]; if (!i) return; const k = i.short; (by[k] = by[k] || []).push(a.q); });
+    const keys = Object.keys(by).sort((a, b) => by[b].length - by[a].length);
+    $('.aiqs').innerHTML = keys.length ? keys.map((k) => '<div class="aiq"><b>' + esc3(k) + '</b><span class="c">' + by[k].length + '件</span><div>' + by[k].slice(0, 4).map((q) => '「' + esc3(q.replace(/^「[^」]*」で /, '')) + '」').join('　') + '</div></div>').join('') : '<div class="note">まだありません。</div>';
+  }
+  $('.aload').addEventListener('click', loadAnalysis);
+  $('.aday').addEventListener('change', loadAnalysis);
+  // 授業中の「いま困っている子」は30秒ごと（画面を見ていないときは休む）
+  setInterval(() => { if (token && !document.hidden && !$('.ana').classList.contains('hidden')) loadStuck(); }, 30000);
   $('.print').addEventListener('click', () => {
     const box = $('.slips');
     box.innerHTML = '';

@@ -91,4 +91,44 @@ ok(/自由時間/.test(msgs) && !/集中のようす/.test(msgs), '自由時間�
   const day = await C({ action: 'day', id: 'kid1', date: new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10) }, { token: T });
   ok(!day.facts.learn.some((e) => e.ex === 'l2e1'), '時間外にクリアした問題は、報告に入らない');
 }
+
+// つまずき分析：まちがいの種類・選んだ答え・時間を記録し、名前なしの集計と「いま困っている子」を出す
+{
+  store.set('cfg:monitor', JSON.stringify({ day: today, start: '00:00', end: '23:59', awaySec: 60, enabled: true }));
+  await A({ action: 'create', students: [{ id: 'kid2', name: 'はなこ', password: 'abc123' }] }, T);
+  const S2 = (await A({ action: 'login', id: 'kid2', password: 'abc123' })).token;
+  for (let k = 0; k < 3; k++) await A({ action: 'record', ex: 'l5e1', ok: false, err: 'colon', hints: k, sec: 30 + k * 20 }, S2);
+  await A({ action: 'record', ex: 'l5e1', ok: false, err: 'bogus', sec: 99 }, S2);
+  const row = sql.prepare("SELECT data FROM act WHERE sid = 'kid2' ORDER BY t LIMIT 1").get();
+  const d0 = JSON.parse(row.data);
+  ok(d0.err === 'colon' && d0.sec === 30 && !('code' in d0), '判定の記録に、まちがいの種類と時間が入る（コードは入らない）');
+  const st = await C({ action: 'stuck' }, { token: T });
+  ok(st.ok && st.stuck.length === 1 && st.stuck[0].name === 'はなこ' && st.stuck[0].ex === 'l5e1' && st.stuck[0].fails === 4 && st.stuck[0].err === 'colon', '同じ問題で3回以上まちがえている子が「いま困っている子」に出る');
+  await A({ action: 'record', ex: 'l5e1', ok: true, hints: 2, sec: 120 }, S2);
+  ok((await C({ action: 'stuck' }, { token: T })).stuck.length === 0, 'クリアしたら「いま困っている子」から消える');
+  await A({ action: 'record', ex: 'l5q1', ok: false, pick: 0, err: 'judge' }, S2);
+  await A({ action: 'record', ex: 'l5q1', ok: true, pick: 1 }, S2);
+  await A({ action: 'record', ex: 'l5e1', ok: false, err: 'colon' }, S);
+  const an = await C({ action: 'analysis', days: 30 }, { token: T });
+  const e1 = an.stats.find((x) => x.ex === 'l5e1');
+  ok(an.ok && e1 && e1.starts === 2 && e1.tries === 6 && e1.firsts === 1 && e1.hintfirst === 1 && e1.secfirst === 120 && e1.e_colon === 4, '問題ごとの集計（挑戦した人数・回数・クリア・ヒント・時間・まちがいの種類）');
+  ok(an.stats.find((x) => x.ex === 'l5q1').p0 === 1, 'クイズで選んだ答えを数える');
+  const cols = sql.prepare('PRAGMA table_info(exstat)').all().map((c) => c.name);
+  ok(!cols.includes('sid'), '集計には、だれの記録かは入らない');
+  r = await C({ action: 'stuck' }, { token: S });
+  ok(r.status === 403, '生徒はつまずき分析を見られない');
+  await C({ action: 'log', kind: 'ai', from: 'learn', ex: 'l5e1', q: '「スペースで鳴こう」で : はどこ？' }, { token: S2 });
+  const an2 = await C({ action: 'analysis', days: 30 }, { token: T });
+  ok(an2.ai.some((a) => a.ex === 'l5e1' && /:/.test(a.q)) && !JSON.stringify(an2.ai).includes('kid2'), 'AIへの質問を問題ごとに（名前なし）');
+  // 前の日にクリアした問題を、また解いたら「もう1回」済みになる
+  const p2 = JSON.parse(store.get('p:kid2'));
+  p2.cleared.l5e1 = Date.now() - 3 * 86400e3; store.set('p:kid2', JSON.stringify(p2));
+  const pr = await A({ action: 'record', ex: 'l5e1', ok: true }, S2);
+  ok(pr.progress.rev && pr.progress.rev.l5e1 > p2.cleared.l5e1, '前の日にクリアした問題をまた解くと「もう1回」済みになる');
+  // 時間外は集計もしない
+  store.set('cfg:monitor', JSON.stringify({ day: (today + 3) % 7, start: '00:00', end: '23:59', awaySec: 60, enabled: true }));
+  const before = sql.prepare("SELECT SUM(tries) AS n FROM exstat").get().n;
+  await A({ action: 'record', ex: 'l5e2', ok: false, err: 'indent' }, S2);
+  ok(sql.prepare("SELECT SUM(tries) AS n FROM exstat").get().n === before, '教室の時間の外は、集計にも入れない');
+}
 process.exit();

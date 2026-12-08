@@ -17,7 +17,10 @@ P.postMessage = (msg) => {
   if (msg.method === 'runTest') result = { samples: [0, 100, 200, 300, 400].map((t) => ({ t, sprites: { リンゴ: { y: 170 - t / 2, say: '' }, ネコ: { x: t / 4, y: -140, say: '' } }, vars: { 得点: 0 } })) };
   setTimeout(() => send({ kind: 'rpc-result', id: msg.id, result }), 2);
 };
-w.fetch = async (url) => {
+let progMock = null; const recs = [];
+w.fetch = async (url, opt) => {
+  if (url === '/api/auth') { const b = JSON.parse(opt.body); if (b.action === 'record') recs.push(b); return new Response(JSON.stringify(b.action === 'myProgress' ? { ok: true, progress: progMock } : { ok: true, progress: progMock }), { status: 200 }); }
+  if (url === '/api/activity') return new Response('{"ok":true}', { status: 200 });
   const f = url.replace(/^\//, '').split('?')[0];
   const data = fs.readFileSync(R + decodeURIComponent(f));
   return new Response(data, { status: 200 });
@@ -35,7 +38,7 @@ const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.e
   const normal = w.document.getElementById('block-ai-assistant-root').shadowRoot.querySelector('.panel');
   ok(normal.classList.contains('hidden'), '普段の画面は出ない');
   const pills = qa('.home .pill').map((b) => b.textContent);
-  const C2 = JSON.parse(fs.readFileSync('/home/claude/block-ai-assistant/public/learn/course.json', 'utf8')); const want = C2.steps.reduce((n, st) => n + st.lessons.reduce((m, l) => m + 1 + l.exercises.length, 0), 0);
+  const C2 = JSON.parse(fs.readFileSync('/home/claude/block-ai-assistant/public/learn/course.json', 'utf8')); const want = C2.steps.reduce((n, st) => n + st.lessons.reduce((m, l) => m + 1 + l.exercises.length + (l.extra || []).length, 0), 0);
   ok(pills.length === want && /スライド/.test(pills[0]), '一覧に回と演習が並ぶ（すべて開いている）: ' + pills.length);
   qa('.home .pill.slides')[0].click(); await wait(50);
   ok(q('.slide h1').textContent.length > 0 && (q('.slide .bv-row .bv-blk') || q('.slide pre.code')), 'スライドに、ブロックとコードの対応表が出る');
@@ -62,6 +65,7 @@ const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.e
   // 2回目も不合格 → AIが使える
   q('.jbtn').click(); await wait(400);
   ok(!q('.ai .open').classList.contains('hidden'), '2回うまくいかないとAIに聞ける');
+  ok(q('.results .errtip') && /動き/.test(q('.results .errtip').textContent), '同じまちがいが2回続くと、そのまちがい専用のヒントが出る');
   // 正しく直して判定 → クリア
   const ta = q('textarea.code'); ta.value = ta.value.replace('move(10)', 'move(100)'); ta.dispatchEvent(new w.Event('input'));
   q('.jbtn').click(); await wait(400);
@@ -94,6 +98,30 @@ const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.e
     ok(qa('.home .lesson.dojo').length >= 3 && /道場/.test(qa('.home .lesson.dojo')[0].textContent), '道場は色と札で区別される');
     A.user = u0; q('.go-home').click(); await wait(50);
     ok(!qa('.home .lesson')[1].classList.contains('locked'), '先生・ログインなしでは全部開いている');
+  }
+  // 前回むずかしかった問題を、もう1回／おかわり問題（生徒のとき）
+  { const A = w.BlockAuth; const u0 = A.user; const t0 = A.token;
+    const y = Date.now() - 2 * 86400e3;
+    const l1 = C2.steps[0].lessons[0];
+    progMock = { cleared: {}, tries: {}, rev: {} };
+    l1.exercises.forEach((e) => { progMock.cleared[e.id] = y; progMock.tries[e.id] = 1; });
+    progMock.tries.l1e1 = 5; progMock.tries.l1e3 = 4; progMock.tries.l1e4 = 2;
+    A.user = () => ({ role: 'student', id: 'sim01' }); A.token = () => 'tok';
+    q('.go-home').click(); w.dispatchEvent(new w.Event('blockai-auth')); await wait(80);
+    const rv = q('.home .review');
+    ok(rv && rv.querySelectorAll('.rvi').length === 2 && /100歩/.test(rv.textContent) && /上を向いて/.test(rv.textContent), '前の日にむずかしかった問題（3回以上）を「もう1回」に2つ出す');
+    ok(qa('.home .lesson')[0].querySelectorAll('.pill.extra').length === 2 && !qa('.home .lesson')[1].querySelector('.pill.extra'), 'クリアしたレッスンに、おかわり問題が出る');
+    rv.querySelector('.rvi button').click(); await wait(400);
+    ok(/もう1回/.test(q('.crumb2').textContent) && /move\(10\)/.test(q('textarea.code').value), '「もう1回」は最初のコードから始まる');
+    recs.length = 0;
+    q('.jbtn').click(); await wait(400);
+    ok(recs.length === 1 && recs[0].err === 'judge' && typeof recs[0].sec === 'number', '判定の記録に、まちがいの種類と時間を送る');
+    q('.go-home').click(); await wait(50);
+    q('.home .review .rvskip').click(); q('.go-home').click(); await wait(50);
+    ok(!q('.home .review'), '「あとで」を押すと、その日はもう出ない');
+    qa('.home .lesson')[0].querySelector('.pill.extra').click(); await wait(400);
+    ok(/おかわり問題 1 \/ 2/.test(q('.crumb2').textContent) && /左を向いて/.test(q('.ex-title').textContent), 'おかわり問題を開ける');
+    A.user = u0; A.token = t0; progMock = null; w.dispatchEvent(new w.Event('blockai-auth')); await wait(50); q('.go-home').click(); await wait(50);
   }
   // 効果音のオン・オフ
   { const sb = q('.sound'); const was = sb.textContent; sb.click(); ok(sb.textContent !== was && /🔇|🔊/.test(sb.textContent), '効果音のボタンでオン・オフが切りかわる'); sb.click(); }

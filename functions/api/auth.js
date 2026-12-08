@@ -3,7 +3,7 @@ import {
   authReady, sameText, validId, validPassword, validInitialPassword, getUser, putUser, newStudent, setPassword,
   createSession, getSession, tooManyFails, addFail, clearFails, listStudents, makePassword, hashPassword, SIM_ID, sessionCookie
 } from '../../lib/auth.js';
-import { logAct } from '../../lib/activity.js';
+import { logAct, bumpStat, ERR_KINDS, jstDate } from '../../lib/activity.js';
 import { getClassCfg, inClass } from '../../lib/classtime.js';
 
 function json(obj, status, cookie) {
@@ -15,7 +15,7 @@ const fail = (message, status) => json({ ok: false, error: message }, status || 
 async function getProgress(env, id) {
   const raw = await env.USERS.get('p:' + id);
   const p = raw ? JSON.parse(raw) : {};
-  return { cleared: p.cleared || {}, tries: p.tries || {}, last: p.last || 0 };
+  return { cleared: p.cleared || {}, tries: p.tries || {}, last: p.last || 0, rev: p.rev || {} };
 }
 const pub = (u) => ({ id: u.id, name: u.name, init: u.mustChange ? u.init : null, changed: !u.mustChange, sim: !!u.sim, created: u.created });
 
@@ -82,13 +82,24 @@ export async function onRequestPost({ request, env }) {
     const ex = String(b.ex || '');
     if (!/^[a-z0-9]{2,12}$/.test(ex)) return fail('課題の名前がおかしいです');
     const p = await getProgress(env, s.id);
+    const start = !p.tries[ex];
+    const first = !!b.ok && !p.cleared[ex];
     p.tries[ex] = (p.tries[ex] || 0) + 1;
-    if (b.ok && !p.cleared[ex]) p.cleared[ex] = Date.now();
+    if (first) p.cleared[ex] = Date.now();
+    // 前の日にクリアした問題を、また解けた（「もう1回」の復習）
+    else if (b.ok && p.cleared[ex] && jstDate(p.cleared[ex]) !== jstDate()) p.rev[ex] = Date.now();
     p.last = Date.now();
     await env.USERS.put('p:' + s.id, JSON.stringify(p));
-    // 保護者への報告文のための記録（その日に、どの問題に何回挑戦して、ヒントを何回見たか）
-    //  教室の時間の外（家での学習など）は残さない（進み具合だけ保存する）
-    if (inClass(await getClassCfg(env))) await logAct(env, s.id, 'learn', { ex, ok: !!b.ok, hints: Math.max(0, Math.min(9, Number(b.hints) || 0)) });
+    // 保護者への報告文と、つまずき分析のための記録（どの問題に何回挑戦して、ヒントを何回見たか、まちがいの種類）
+    //  教室の時間の外（家での学習など）は残さない（進み具合だけ保存する）。書いたコードは残さない
+    if (inClass(await getClassCfg(env))) {
+      const hints = Math.max(0, Math.min(9, Number(b.hints) || 0));
+      const err = !b.ok && ERR_KINDS.includes(b.err) ? b.err : undefined;
+      const pick = Number.isInteger(b.pick) && b.pick >= 0 && b.pick <= 3 ? b.pick : undefined;
+      const sec = Math.max(0, Math.min(3600, Math.round(Number(b.sec) || 0)));
+      await logAct(env, s.id, 'learn', { ex, ok: !!b.ok, hints, err, pick, sec });
+      await bumpStat(env, { ex, ok: !!b.ok, start, first, hints, err, pick, sec });
+    }
     return json({ ok: true, progress: p });
   }
   if (action === 'myProgress') {

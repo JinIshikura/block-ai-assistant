@@ -17,6 +17,8 @@ w.fetch = async (url, opt) => {
   if (url === '/api/monitor' && b.action === 'list') return res({ ok: true, shots: [{ key: 'k01/2026-11-29/100100', time: '10:01:00', title: 'YouTube', url: 'https://www.youtube.com/' }], away: [{ start: 1, end: 91001, sec: 91, pages: [{ title: 'YouTube', url: 'https://www.youtube.com/' }] }] });
   if (url === '/api/monitor' && b.action === 'img') return { ok: true, status: 200, blob: async () => new w.Blob(['x']) };
   if (url === '/api/health') return res({ ok: true, auth: true });
+  if (url === '/api/activity' && b.action === 'stuck') return res({ ok: true, stuck: [{ id: 'k01', name: 'たろう', ex: 'l5e1', fails: 4, hints: 1, err: 'colon', min: 6 }] });
+  if (url === '/api/activity' && b.action === 'analysis') return res({ ok: true, days: 30, stats: [{ ex: 'l5e1', starts: 4, tries: 14, firsts: 2, hintfirst: 1, secfirst: 300, e_colon: 6, e_indent: 2 }, { ex: 'l1e1', starts: 4, tries: 5, firsts: 4, hintfirst: 0, secfirst: 120 }, { ex: 'l7q1', starts: 3, tries: 6, firsts: 3, hintfirst: 0, secfirst: 60, p0: 3, p2: 1 }], ai: [{ ex: 'l5e1', q: 'elseってなに？' }, { ex: 'l5e2', q: 'change_x って？' }] });
   if (url.startsWith('/learn/course.json')) return res(course);
   if (b.action === 'login') return res({ ok: true, token: 't'.repeat(64), user: { id: 'sensei', role: 'teacher', name: '先生' } });
   if (b.action === 'list') return res({ ok: true, students: [{ id: 'k01', name: 'たろう', init: 'abcd2345', changed: false }, { id: 'sim01', name: 'シミュレーション用', init: null, changed: true, sim: true }] });
@@ -52,5 +54,9 @@ w.eval(html.match(/<script>([\s\S]*)<\/script>/)[1]);
   ok($('.rstu').options.length >= 2 && /sim01/.test($('.rstu').textContent), '保護者への報告の「生徒」に生徒の名前が並ぶ');
   $('.mload').click(); await wait(80);
   ok(/YouTube/.test($('.mview').textContent) && $('.mview').querySelectorAll('figure').length === 1 && /1分31秒/.test($('.mview').textContent), '生徒の見守りの記録（離れた時間・スクショ）を表示');
+  { const st = $('.stk').textContent; ok(/たろう さん/.test(st) && /L5 もし〜なら/.test(st) && /4回まちがい/.test(st) && /コロン（:）わすれ/.test(st), 'いま困っている子（名前・問題・回数・多いまちがい）'); }
+  { const tr = [...w.document.querySelectorAll('.hard tr')]; ok(tr.length === 4 && /L5/.test(tr[1].textContent) && /3\.5回/.test(tr[1].textContent) && /50%/.test(tr[1].textContent) && /コロン（:）わすれ 6/.test(tr[1].textContent), 'むずかしい問題（挑戦回数が多い順・クリアした割合・多いまちがい）');
+    ok(tr.some((r) => /「A」をえらぶ子が多い（3回）/.test(r.textContent)), 'クイズは、多くえらばれたまちがいの答えを出す'); }
+  ok(/L5 もし〜なら/.test($('.aiqs').textContent) && /2件/.test($('.aiqs').textContent) && /elseってなに/.test($('.aiqs').textContent), 'AIへの質問をレッスンごとに');
   process.exit();
 })();

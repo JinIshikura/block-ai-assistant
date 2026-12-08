@@ -41,7 +41,7 @@ course.steps.forEach((st) => st.lessons.forEach((l) => {
     textTokens(s.text).forEach((t) => taught.add(t));
     if (s.code && !s.plain) textTokens(s.code).forEach((t) => taught.add(t));
   });
-  l.exercises.forEach((e) => {
+  l.exercises.concat(l.extra || []).forEach((e) => {
     if (e.type === 'quiz') {
       // えらぶ問題：問題に出すコードだけ調べる（まちがいの選択肢は、わざとまちがえてある）
       const miss = [...tokens(e.code || '')].filter((t) => !taught.has(t));

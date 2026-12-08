@@ -4,7 +4,7 @@
 //         ※ project は Scratch のページ（page-bridge）から、クッキーのログインで送られてくる
 //   先生：days（記録のある日）/ day（その日の記録と、保存した報告文）/ report（報告文を作る）/ save（直した報告文を保存）
 import { getSession, getUser } from '../../lib/auth.js';
-import { actDb, cleanupAct, jstDate } from '../../lib/activity.js';
+import { actDb, cleanupAct, jstDate, ERR_KINDS } from '../../lib/activity.js';
 import { getClassCfg, inClass } from '../../lib/classtime.js';
 
 const SCRATCH = 'https://scratch.mit.edu';
@@ -59,7 +59,7 @@ export async function onRequestPost({ request, env }) {
       if (origin && origin !== self) return fail('このサーバーのページからだけ使えます', 403);
       const q = String(b.q || '').replace(/```[\s\S]*?```/g, '（コード）').replace(/\s+/g, ' ').trim().slice(0, 120);
       if (!q) return json(request, { ok: true, skipped: 'empty' });
-      await D.prepare('INSERT INTO act (sid, date, t, kind, data) VALUES (?, ?, ?, ?, ?)').bind(s.id, jstDate(now), now, 'ai', JSON.stringify({ q, from: b.from === 'learn' ? 'learn' : 'chat' })).run();
+      await D.prepare('INSERT INTO act (sid, date, t, kind, data) VALUES (?, ?, ?, ?, ?)').bind(s.id, jstDate(now), now, 'ai', JSON.stringify(Object.assign({ q, from: b.from === 'learn' ? 'learn' : 'chat' }, b.from === 'learn' && /^[a-z0-9]{2,12}$/.test(String(b.ex || '')) ? { ex: String(b.ex) } : {}))).run();
       return json(request, { ok: true });
     }
     return fail('知らない記録です');
@@ -69,10 +69,45 @@ export async function onRequestPost({ request, env }) {
   if (origin && origin !== self) return fail('このサーバーのページからだけ使えます', 403);
   if (s.role !== 'teacher') return fail('先生だけが使えます', 403);
   const id = String(b.id || '');
-  if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id)) return fail('生徒のIDがおかしいです');
+  if (b.action !== 'stuck' && b.action !== 'analysis' && !/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id)) return fail('生徒のIDがおかしいです');
   const D = await actDb(env);
   if (!D) return fail('記録の保存先（D1 の MON）がまだ設定されていません', 503);
 
+  // つまずき分析：いま困っている子（授業中）
+  if (b.action === 'stuck') {
+    const D = await actDb(env);
+    if (!D) return json(request, { ok: true, stuck: [] });
+    const now = Date.now();
+    const rows = (await D.prepare("SELECT sid, t, data FROM act WHERE kind = 'learn' AND t > ? ORDER BY t").bind(now - 15 * 60e3).all()).results || [];
+    const by = {};
+    rows.forEach((r) => { let d = {}; try { d = JSON.parse(r.data); } catch (e) { /* noop */ } (by[r.sid] = by[r.sid] || []).push(Object.assign({ t: r.t }, d)); });
+    const stuck = [];
+    for (const [sid, evs] of Object.entries(by)) {
+      const last = evs[evs.length - 1];
+      if (!last || last.ok) continue;
+      // いまの問題で、最後にクリアしてからのまちがい
+      let fails = 0, hints = 0; const errs = {}; let from = last.t;
+      for (let k = evs.length - 1; k >= 0 && evs[k].ex === last.ex && !evs[k].ok; k--) { fails++; hints = Math.max(hints, evs[k].hints || 0); if (evs[k].err) errs[evs[k].err] = (errs[evs[k].err] || 0) + 1; from = evs[k].t; }
+      if (fails < 3) continue;
+      const u = await getUser(env, sid);
+      const top = Object.entries(errs).sort((a, c) => c[1] - a[1])[0];
+      stuck.push({ id: sid, name: (u && u.name) || sid, ex: last.ex, fails, hints, err: top ? top[0] : null, min: Math.max(1, Math.round((now - from) / 60e3)), at: last.t });
+    }
+    stuck.sort((a, c) => c.fails - a.fails);
+    return json(request, { ok: true, stuck });
+  }
+  // つまずき分析：むずかしい問題（名前なしの集計）と、AIへの質問（レッスンごと・名前なし）
+  if (b.action === 'analysis') {
+    const D = await actDb(env);
+    if (!D) return json(request, { ok: true, stats: [], ai: [] });
+    const days = Math.max(1, Math.min(730, Number(b.days) || 30));
+    const from = jstDate(Date.now() - (days - 1) * 86400e3);
+    const stats = (await D.prepare('SELECT ex, SUM(starts) AS starts, SUM(tries) AS tries, SUM(firsts) AS firsts, SUM(hintfirst) AS hintfirst, SUM(secfirst) AS secfirst, ' +
+      ERR_KINDS.map((k) => 'SUM(e_' + k + ') AS e_' + k).join(', ') + ', SUM(p0) AS p0, SUM(p1) AS p1, SUM(p2) AS p2, SUM(p3) AS p3 FROM exstat WHERE date >= ? GROUP BY ex').bind(from).all()).results || [];
+    const ai = ((await D.prepare("SELECT data FROM act WHERE kind = 'ai' AND date >= ? ORDER BY t DESC LIMIT 400").bind(jstDate(Date.now() - 29 * 86400e3)).all()).results || [])
+      .map((r) => { try { return JSON.parse(r.data); } catch (e) { return null; } }).filter((d) => d && d.from === 'learn' && d.ex).map((d) => ({ ex: d.ex, q: d.q }));
+    return json(request, { ok: true, days, stats, ai });
+  }
   if (b.action === 'days') {
     await cleanupAct(D);
     const r = await D.prepare('SELECT DISTINCT date FROM act WHERE sid = ? UNION SELECT date FROM reports WHERE sid = ?').bind(id, id).all();
@@ -117,7 +152,7 @@ async function courseIndex(request) {
   try {
     const c = await fetch(new URL('/learn/course.json', request.url).toString()).then((r) => r.json());
     const map = {};
-    c.steps.forEach((st) => st.lessons.forEach((l) => l.exercises.forEach((e) => { map[e.id] = { title: e.title, lesson: l.title, parent: l.parent || '', quiz: e.type === 'quiz', dojo: !!l.dojo }; })));
+    c.steps.forEach((st) => st.lessons.forEach((l) => l.exercises.concat(l.extra || []).forEach((e) => { map[e.id] = { title: e.title, lesson: l.title, parent: l.parent || '', quiz: e.type === 'quiz', dojo: !!l.dojo }; })));
     return map;
   } catch (e) { return {}; }
 }

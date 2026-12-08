@@ -54,7 +54,7 @@ async function judge(ex, code) {
   }
   return out;
 }
-const ex = {}; course.steps.forEach((st) => st.lessons.forEach((l) => l.exercises.forEach((e) => { ex[e.id] = e; })));
+const ex = {}; course.steps.forEach((st) => st.lessons.forEach((l) => l.exercises.concat(l.extra || []).forEach((e) => { ex[e.id] = e; })));
 const answers = JSON.parse(fs.readFileSync(R + 'tests/answers.json', 'utf8')); // tools/course.py が作る
 (async () => {
   vm.start();

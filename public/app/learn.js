@@ -76,6 +76,17 @@
   .pill.next { border: 2.5px solid #7C4FD0; background: #F6F1FF; }
   .pill .nexttag { flex: none; margin-left: auto; font-size: 12px; font-weight: 700; color: #fff; background: #7C4FD0; border-radius: 999px; padding: 2px 9px; }
   .resume { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #F6F1FF; border: 1.5px solid #C9B8EF; border-radius: 12px; padding: 12px 16px; margin: 6px auto 0; max-width: 900px; font-size: 15px; }
+  .review { background: #EFF6FF; border: 1.5px solid #93C5FD; border-radius: 12px; padding: 12px 16px; margin: 10px auto 0; max-width: 900px; font-size: 15px; display: flex; flex-direction: column; gap: 8px; }
+  .review .rvh { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #1E3A8A; }
+  .review .rvskip { border: 1.5px solid #CBD5E1; background: #fff; color: #334155; border-radius: 999px; padding: 6px 14px; min-height: 36px; cursor: pointer; font-size: 14px; }
+  .review .rvi { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fff; border-radius: 10px; padding: 8px 12px; }
+  .review .rvi button { border: 0; background: #1D4ED8; color: #fff; font-weight: 700; border-radius: 10px; padding: 8px 16px; min-height: 40px; cursor: pointer; font-size: 14px; }
+  .pill.extra { border: 1.5px dashed #2E9E5B; background: #F0FDF4; }
+  .pill.extra .no { background: #DCFCE7; color: #14532D; }
+  .errtip { background: #FFFBEB; border: 2px solid #F59E0B; border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.6; display: flex; flex-direction: column; gap: 2px; }
+  .errtip b { color: #92400E; }
+  .extra-ask { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; text-align: left !important; background: #F0FDF4 !important; border-color: #86EFAC !important; color: #14532D !important; }
+  .extra-ask button { border: 0; background: #15803D; color: #fff; font-weight: 700; border-radius: 10px; padding: 8px 14px; min-height: 40px; cursor: pointer; font-size: 14px; }
   .resume button { border: 0; background: #7C4FD0; color: #fff; font-weight: 700; border-radius: 10px; padding: 9px 18px; min-height: 42px; cursor: pointer; font-size: 15px; }
   .lesson.locked .lt { color: #4B5563; }
   .lesson .lockmsg { font-size: 14px; color: #4B5563; }
@@ -355,6 +366,12 @@
   let exIdx = 0;
   let fails = 0;
   let hintsShown = 0;
+  // いま開いている問題の種類：main（ふつうの問題）／extra（おかわり問題）／review（前回むずかしかった問題をもう1回）
+  let mode = 'main';
+  let exStart = 0; // 問題を開いた時刻（かかった時間の記録に使う）
+  let lastErr = '', sameErr = 0; // 同じまちがいが続いた回数（2回でそのまちがい専用のヒントを出す）
+  let prog = { cleared: {}, tries: {}, rev: {} }; // サーバーの進み具合（挑戦回数など）
+  let reviewQ = []; // 「もう1回」の残り
   let busy = false;
   const cleared = new Set(); // ログインしていればサーバーの記録、していなければこのタブのあいだだけ
   const isStudent = () => { const u = window.BlockAuth && window.BlockAuth.user(); return !!(u && u.role === 'student'); };
@@ -370,11 +387,66 @@
     cleared.clear();
     if (!isStudent()) return;
     const d = await authApi({ action: 'myProgress' });
-    if (d && d.ok && d.progress) Object.keys(d.progress.cleared || {}).forEach((k) => cleared.add(k));
+    if (d && d.ok && d.progress) { prog = Object.assign({ cleared: {}, tries: {}, rev: {} }, d.progress); Object.keys(prog.cleared).forEach((k) => cleared.add(k)); }
   }
   // 順番に解放：生徒は、前のレッスンの演習をぜんぶクリアすると次が開く（先生・ログインなしは全部開く）
   const allLessons = () => course.steps.reduce((a, st) => a.concat(st.lessons), []);
   const lessonDone = (ls) => ls.exercises.every((e) => cleared.has(e.id));
+  const listNow = () => (mode === 'extra' ? (lesson.extra || []) : mode === 'review' ? [ex] : lesson.exercises);
+  // つまずいたレッスン：3回以上挑戦した問題が2つ以上（おかわり問題をすすめる）
+  const struggled = (ls) => ls.exercises.filter((e) => (prog.tries[e.id] || 0) >= 3).length >= 2;
+  const today = () => { const d = new Date(Date.now() + 9 * 3600e3); return d.toISOString().slice(0, 10); };
+  const dayOf = (t) => new Date(Number(t) + 9 * 3600e3).toISOString().slice(0, 10);
+  // 前回むずかしかった問題：前の日にクリアしたうち、3回以上挑戦して、まだ「もう1回」していないもの（多い順に2つ）
+  function reviewList() {
+    if (!isStudent()) return [];
+    const out = [];
+    allLessons().forEach((ls) => ls.exercises.forEach((e, i) => {
+      const t = prog.cleared[e.id];
+      if (e.type === 'quiz' || !t || dayOf(t) === today() || (prog.tries[e.id] || 0) < 3) return;
+      if (prog.rev[e.id] && prog.rev[e.id] > t) return;
+      out.push({ ls, i, n: prog.tries[e.id] });
+    }));
+    return out.sort((a, b) => b.n - a.n).slice(0, 2);
+  }
+  const reviewSkipKey = () => { const u = window.BlockAuth && window.BlockAuth.user(); return 'bai.review.skip.' + ((u && u.id) || 'guest'); };
+  // まちがいの種類（エラーの文から決める）
+  function errKind(msg, lineText) {
+    const m = String(msg || '');
+    const lt = String(lineText || '').split('#')[0].trim();
+    if (/「:」を付け|：」を付け/.test(m)) return 'colon';
+    if (/^(if|elif|else|for|while|def)\b/.test(lt) && !/:$/.test(lt)) return 'colon';
+    if (/字下げ|段下げ/.test(m)) return 'indent';
+    if (/全角/.test(m)) return 'zen';
+    if (/「==」/.test(m)) return 'eq';
+    if (/カッコ|「\)」|「\]」|閉じていません|文字の終わり|がありません$/.test(m) && !/という(命令|関数)/.test(m)) return 'paren';
+    if (/という(命令|関数)はありません|」は使えません/.test(m)) return 'name';
+    return 'syntax';
+  }
+  const ERR_TIP = {
+    colon: 'if・while・for・def や「〜とき」の行は、さいごに「:」（コロン）がいるよ。Scratchのブロックの、口がひらいているところだね。',
+    indent: '「:」で終わる行の下は、スペース4つ分さげて書くよ。さげた行が、ブロックの口の中に入る命令になるよ。',
+    paren: '( と )、" と " は、かならずペアだよ。1つずつ指でおさえて数えてみよう。',
+    eq: 'くらべるときは「==」、変数に入れるときは「=」だよ。if のうしろは「==」。',
+    zen: '日本語入力のまま、数字や記号を打っていないかな？ 半角（英数）に切りかえて打ちなおそう。',
+    name: '命令の名前のつづりを、スライドの例と1文字ずつ見くらべよう。1文字ちがうだけで、別の名前になるよ。',
+    syntax: '赤い行と、その上の行をよく見て、スライドの書き方と見くらべてみよう。',
+    judge: '書き方は合っているけれど、動きが目標とちがうみたい。「動かす」で動きを見て、目標を1つずつ読みなおそう。'
+  };
+  // 同じまちがいが2回続いたら、そのまちがい専用のヒントを出す（問題ごとのヒントがあれば、そちらを出す）
+  function noteErr(kind) {
+    if (!kind) { lastErr = ''; sameErr = 0; return; }
+    sameErr = kind === lastErr ? sameErr + 1 : 1;
+    lastErr = kind;
+    if (sameErr < 2) return;
+    const text = (ex.tips && ex.tips[kind]) || ERR_TIP[kind];
+    if (!text) return;
+    const d = document.createElement('div');
+    d.className = 'errtip';
+    d.innerHTML = '<b>💡 ヒント</b><span></span>';
+    d.querySelector('span').textContent = text;
+    el.results.appendChild(d);
+  }
   function isLocked(ls) {
     if (!isStudent()) return false;
     const all = allLessons();
@@ -444,12 +516,16 @@
   const loadDraft = (id) => { try { return localStorage.getItem(draftKey(id)); } catch (e) { return null; } };
   const saveDraft = (id, code, starter) => { try { if (code === starter) localStorage.removeItem(draftKey(id)); else localStorage.setItem(draftKey(id), code); } catch (e) { /* noop */ } };
   let draftTimer = 0;
-  function record(ok) { if (isStudent() && ex) authApi({ action: 'record', ex: ex.id, ok: !!ok, hints: hintsShown || 0 }); }
+  function record(ok, more) {
+    if (!isStudent() || !ex) return;
+    const body = Object.assign({ action: 'record', ex: ex.id, ok: !!ok, hints: hintsShown || 0, sec: exStart ? Math.round((Date.now() - exStart) / 1000) : 0 }, more || {});
+    authApi(body).then((d) => { if (d && d.ok && d.progress) prog = Object.assign({ rev: {} }, d.progress); });
+  }
   // 保護者への報告文のための記録：AIに聞いたことの要点
   function logAi(q) {
     const A = window.BlockAuth;
     if (!isStudent() || !A || !A.token()) return;
-    fetch('/api/activity', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + A.token() }, body: JSON.stringify({ action: 'log', kind: 'ai', from: 'learn', q }) }).catch(() => {});
+    fetch('/api/activity', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + A.token() }, body: JSON.stringify({ action: 'log', kind: 'ai', from: 'learn', ex: ex ? ex.id : undefined, q }) }).catch(() => {});
   }
   const projectCache = {};
 
@@ -499,6 +575,24 @@
       bar.querySelector('button').addEventListener('click', () => openExercise(nt.ls, nt.i));
       el.home.appendChild(bar);
     }
+    // 前回むずかしかった問題を、もう1回（授業の日に1回だけ。とばしてもよい）
+    const rv = reviewList();
+    let skipped = ''; try { skipped = localStorage.getItem(reviewSkipKey()) || ''; } catch (e) { /* noop */ }
+    if (rv.length && skipped !== today()) {
+      const box = document.createElement('div');
+      box.className = 'review';
+      box.innerHTML = '<div class="rvh"><b>🔁 前回むずかしかった問題を、もう1回</b><button type="button" class="rvskip">あとで</button></div>';
+      rv.forEach((r, k) => {
+        const row = document.createElement('div');
+        row.className = 'rvi';
+        row.innerHTML = '<span></span><button type="button">やってみる</button>';
+        row.querySelector('span').textContent = r.ls.title.replace(/^レッスン\d+　/, '') + '　' + r.ls.exercises[r.i].title;
+        row.querySelector('button').addEventListener('click', () => { reviewQ = rv.slice(k + 1); openExercise(r.ls, r.i, { review: true }); });
+        box.appendChild(row);
+      });
+      box.querySelector('.rvskip').addEventListener('click', () => { try { localStorage.setItem(reviewSkipKey(), today()); } catch (e) { /* noop */ } box.remove(); });
+      el.home.appendChild(box);
+    }
     let nextPill = null;
     course.steps.forEach((st, si) => {
       const h = document.createElement('h2');
@@ -546,6 +640,22 @@
           b.addEventListener('click', () => openExercise(ls, i));
           row.appendChild(b);
         });
+        // おかわり問題（レッスンをぜんぶクリアしたら出る。やらなくても先に進める）
+        if (ls.extra && ls.extra.length && !locked && (lessonDone(ls) || !isStudent())) {
+          ls.extra.forEach((e, i) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'pill extra' + (cleared.has(e.id) ? ' done' : '');
+            const no = document.createElement('span');
+            no.className = 'no';
+            no.textContent = (cleared.has(e.id) ? '✓ ' : '') + 'おかわり' + (i + 1);
+            const tt = document.createElement('span');
+            tt.textContent = e.title;
+            b.append(no, tt);
+            b.addEventListener('click', () => openExercise(ls, i, { extra: true }));
+            row.appendChild(b);
+          });
+        }
         el.home.appendChild(c);
       });
     });
@@ -653,16 +763,23 @@
     return r;
   }
 
-  async function openExercise(ls, i) {
+  async function openExercise(ls, i, opt) {
+    opt = opt || {};
     lesson = ls;
     exIdx = i;
-    ex = ls.exercises[i];
+    mode = opt.extra ? 'extra' : opt.review ? 'review' : 'main';
+    if (mode !== 'review') reviewQ = [];
+    ex = mode === 'extra' ? ls.extra[i] : ls.exercises[i];
+    exStart = Date.now();
+    lastErr = ''; sameErr = 0;
     if (ex.type === 'quiz') { openQuiz(ls, i); return; }
     fails = 0;
     hintsShown = 0;
     show('ex');
-    el.crumb.textContent = ls.title + '　›　問題 ' + (i + 1) + ' / ' + ls.exercises.length;
-    el.crumb2.textContent = ls.title + '　›　問題 ' + (i + 1) + ' / ' + ls.exercises.length;
+    const crumb = mode === 'extra' ? ls.title + '　›　おかわり問題 ' + (i + 1) + ' / ' + ls.extra.length
+      : mode === 'review' ? ls.title + '　›　もう1回（前回むずかしかった問題）' : ls.title + '　›　問題 ' + (i + 1) + ' / ' + ls.exercises.length;
+    el.crumb.textContent = crumb;
+    el.crumb2.textContent = crumb;
     el.exTitle.textContent = ex.title;
     el.goals.innerHTML = '<b>目標</b>';
     ex.goals.forEach((g, k) => { const s = document.createElement('span'); s.textContent = (k + 1) + '. ' + g; el.goals.appendChild(s); });
@@ -678,7 +795,7 @@
     el.aiReply.textContent = '';
     updateAi();
     const starter = ex.starter[ex.sprite] || '';
-    const draft = loadDraft(ex.id);
+    const draft = mode === 'review' ? null : loadDraft(ex.id); // 「もう1回」は最初から
     el.ta.value = draft !== null ? draft : starter;
     errLine = 0;
     paint();
@@ -782,21 +899,21 @@
         tried++;
         if (k === ex.answer) {
           b.classList.add('ok');
-          const lastOne = lesson.exercises.every((e) => e.id === ex.id || cleared.has(e.id));
+          const lastOne = mode === 'main' && lesson.exercises.every((e) => e.id === ex.id || cleared.has(e.id));
           sfx.play(lastOne ? 'lesson' : 'ok');
           if (lastOne) confetti(70);
           fb.className = 'qfb ok';
           fb.textContent = '正解！　' + (ex.explain || '');
           $('.qnext').classList.remove('hidden');
           if (!cleared.has(ex.id)) cleared.add(ex.id);
-          $('.qnext').textContent = exIdx + 1 < lesson.exercises.length ? '次の演習へ' : lastLabel();
-          if (isStudent()) authApi({ action: 'record', ex: ex.id, ok: true });
+          $('.qnext').textContent = mode === 'main' && exIdx + 1 < lesson.exercises.length ? '次の演習へ' : lastLabel();
+          record(true, { pick: k });
         } else {
           b.classList.add('ng');
           sfx.play('ng');
           fb.className = 'qfb ng';
           fb.textContent = (c.why || 'ちがうよ。') + '　もう一度えらんでね。' + (tried >= 2 && ex.hint ? '\nヒント：' + ex.hint : '');
-          if (isStudent()) authApi({ action: 'record', ex: ex.id, ok: false });
+          record(false, { pick: k, err: 'judge' });
         }
       });
       chs.appendChild(b);
@@ -809,7 +926,13 @@
     const qn = $('.qnext');
     if (!$('.qz').classList.contains('hidden') && !qn.classList.contains('hidden')) { e.preventDefault(); qn.click(); }
   });
-  $('.qnext').addEventListener('click', () => { if (exIdx + 1 < lesson.exercises.length) openExercise(lesson, exIdx + 1); else afterLast(); });
+  $('.qnext').addEventListener('click', goNext);
+  // クリアのあとの「次へ」
+  function goNext() {
+    if (mode === 'review') { const n = reviewQ.shift(); if (n) openExercise(n.ls, n.i, { review: true }); else renderHome(); return; }
+    if (mode === 'extra') { if (exIdx + 1 < lesson.extra.length) openExercise(lesson, exIdx + 1, { extra: true }); else afterLast(); return; }
+    if (exIdx + 1 < lesson.exercises.length) openExercise(lesson, exIdx + 1); else afterLast();
+  }
   $('.qslides').addEventListener('click', () => openSlides(lesson, 0));
 
   async function prepare() {
@@ -1105,7 +1228,7 @@
       addResult(false, 'コードを読みこめなかった', e.message);
       if (e.line) { errLine = e.line; paint(); goLine(e.line); }
       lastResults.push({ ok: false, label: 'コードを読みこめなかった', why: e.message });
-      return finish(false);
+      return finish(false, errKind(e.message, e.line ? el.ta.value.split('\n')[e.line - 1] : ''));
     }
     try {
       linesBySprite[ex.sprite] = canonicalLines(parsed.scripts, parsed.fnMap);
@@ -1142,9 +1265,10 @@
     }
     return finish(all);
   }
-  function finish(all) {
+  function finish(all, kind) {
     setBusy(false);
-    record(all);
+    if (!all && !kind) kind = lastResults.some((r) => !r.ok && /字下げ/.test(r.why)) ? 'indent' : 'judge';
+    record(all, all ? {} : { err: kind });
     const run = el.results.querySelector('.sum.run');
     if (run) {
       const ng = lastResults.filter((r) => !r.ok).length;
@@ -1159,6 +1283,7 @@
     } else {
       fails++;
       sfx.play('ng');
+      noteErr(kind);
       updateAi();
       const target = fails === AI_AFTER_FAILS ? el.aiOpen : el.results;
       try { target.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { /* noop */ }
@@ -1171,25 +1296,32 @@
     const list = $('.clear-list');
     list.innerHTML = '';
     lastResults.forEach((r) => { const d = document.createElement('div'); d.textContent = '✓ ' + r.label; d.style.color = '#1F5A32'; list.appendChild(d); });
-    const hasNext = exIdx + 1 < lesson.exercises.length;
-    const lessonClear = lessonDone(lesson) && lesson.exercises.indexOf(ex) >= 0;
+    const hasNext = mode === 'review' ? reviewQ.length > 0 : exIdx + 1 < listNow().length;
+    const lessonClear = mode === 'main' && lessonDone(lesson) && lesson.exercises.indexOf(ex) >= 0;
     const nxL = nextLesson(lesson);
-    const big = el.clear.querySelector('.clear-big');
-    if (big) big.remove();
+    el.clear.querySelectorAll('.clear-big').forEach((b) => b.remove());
     if (lessonClear) {
       const d = document.createElement('div');
       d.className = 'clear-big';
       d.style.cssText = 'background:#FFF3C4;border:1.5px solid #E9C46A;color:#5C3D00;border-radius:10px;padding:10px 14px;font-weight:700;text-align:center';
       d.textContent = '🎉 ' + lesson.title + ' をぜんぶクリア！' + (nxL ? '　次のレッスンが開きました。' : '　コースをすべてクリアしました！');
       $('.clear-list').before(d);
+      // つまずいたレッスンには、おかわり問題をすすめる（とばしてもよい）
+      if (lesson.extra && lesson.extra.length && struggled(lesson) && !lesson.extra.every((e) => cleared.has(e.id))) {
+        const x = document.createElement('div');
+        x.className = 'clear-big extra-ask';
+        x.innerHTML = '<span>🍙 似た問題で、もう少し練習してみる？（とばしてもOK）</span><button type="button">おかわり問題をやる</button>';
+        x.querySelector('button').addEventListener('click', () => { el.clear.classList.add('hidden'); openExercise(lesson, 0, { extra: true }); });
+        $('.clear-list').before(x);
+      }
     }
-    $('.clear .next').textContent = hasNext ? '次の演習へ' : lastLabel();
+    $('.clear .next').textContent = mode === 'review' ? (hasNext ? '次の「もう1回」へ' : '一覧にもどる') : mode === 'extra' ? (hasNext ? '次のおかわり問題へ' : lastLabel()) : hasNext ? '次の演習へ' : lastLabel();
     el.clear.classList.remove('hidden');
   }
   $('.clear .again').addEventListener('click', () => el.clear.classList.add('hidden'));
   $('.clear .next').addEventListener('click', () => {
     el.clear.classList.add('hidden');
-    if (exIdx + 1 < lesson.exercises.length) openExercise(lesson, exIdx + 1); else afterLast();
+    goNext();
   });
 
   // ---------------------------------------------------------------
