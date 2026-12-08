@@ -3,7 +3,7 @@ const fs = require('fs');
 const vm = require('vm');
 const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.exitCode = 1; };
 const posts = [];
-let active = true;
+let active = true; let classTime;
 let tab = { id: 1, windowId: 1, url: 'https://scratch.mit.edu/projects/1/editor', title: 'Scratch', active: true };
 let focused = true;
 const L = {};
@@ -19,7 +19,7 @@ const ctx = {
   console, URL, Uint8Array, setTimeout, String, btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
   fetch: async (url, opt) => {
     if (String(url).startsWith('chrome-extension://x/manifest.json')) return { json: async () => ({ version: diskVer }) };
-    if (String(url).includes('action=config')) return { json: async () => ({ active, awaySec: 30 }) };
+    if (String(url).includes('action=config')) return { json: async () => ({ active, classTime, awaySec: 30 }) };
     if (opt && opt.method === 'POST') { const b = JSON.parse(opt.body); posts.push(b); if (b.action === 'cmd') return { json: async () => ({ ok: true, cmd: cmdNow }) }; return { json: async () => ({ ok: true }) }; }
     return { blob: async () => { throw new Error('no'); } };
   },
@@ -92,6 +92,11 @@ const act = async () => { for (const f of L.act) await f({}); await new Promise(
     for (const f of L.created) f({ id: 7, pendingUrl: 'https://example.com/' });
     await new Promise((r) => setTimeout(r, 20));
     ok(tabOps.length === 0, 'Edge でも、ふつうのページを開いたタブはそのまま');
+    active = false; now += 4 * 60e3;
+    for (const f of L.created) f({ id: 9, pendingUrl: 'edge://newtab/' });
+    await new Promise((r) => setTimeout(r, 20));
+    ok(tabOps.length === 0, 'Edge でも、教室の時間外は新しいタブがふつうのまま');
+    active = true; now += 4 * 60e3;
     Object.keys(L).forEach((k) => { L[k] = L0[k] || []; }); }
   // 起動したらポータルを開く
   startTabs = [{ id: 7, url: 'chrome://newtab/' }];
@@ -102,5 +107,15 @@ const act = async () => { for (const f of L.act) await f({}); await new Promise(
   for (const f of L.start) f();
   await new Promise((r) => setTimeout(r, 1000));
   ok(tabOps.length === 1 && tabOps[0][2] === undefined, 'ポータルがもう開いていれば、増やさない');
+  // 教室の時間外は、起動してもポータルを開かない
+  tabOps.length = 0; startTabs = [{ id: 10, url: 'chrome://newtab/' }]; active = false; now += 4 * 60e3;
+  for (const f of L.start) f();
+  await new Promise((r) => setTimeout(r, 1000));
+  ok(tabOps.length === 0, '教室の時間外は、起動してもポータルを開かない（ふつうに起動）');
+  // 「記録する」を外していても、教室の時間ならポータルは開く
+  tabOps.length = 0; active = false; classTime = true; now += 4 * 60e3;
+  for (const f of L.start) f();
+  await new Promise((r) => setTimeout(r, 1000));
+  ok(tabOps.some((o) => o[1] === 10), '記録を止めていても、教室の時間ならポータルを開く');
   process.exit();
 })();

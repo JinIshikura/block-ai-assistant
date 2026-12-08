@@ -41,7 +41,7 @@ export async function onRequestGet({ request, env }) {
   if (url.searchParams.get('action') !== 'config') return fail('知らない操作です');
   if (!env.USERS) return json({ ok: true, active: false, reason: 'not-ready' });
   const cfg = await getCfg(env);
-  return json({ ok: true, active: isActive(cfg), shots: !!env.MON, day: cfg.day, start: cfg.start, end: cfg.end, awaySec: cfg.awaySec, label: '毎週' + DAY_JP[cfg.day] + '曜 ' + cfg.start + '〜' + cfg.end });
+  return json({ ok: true, active: isActive(cfg), classTime: isActive(Object.assign({}, cfg, { enabled: true })), shots: !!env.MON, day: cfg.day, start: cfg.start, end: cfg.end, awaySec: cfg.awaySec, label: '毎週' + DAY_JP[cfg.day] + '曜 ' + cfg.start + '〜' + cfg.end });
 }
 
 export async function onRequestPost({ request, env }) {
