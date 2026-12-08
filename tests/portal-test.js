@@ -7,9 +7,9 @@ const html = fs.readFileSync('public/portal/index.html', 'utf8');
 const login = fs.readFileSync('public/app/login.js', 'utf8');
 const sheets = fs.readFileSync('public/portal/sheets.js', 'utf8');
 
-async function open(fetchImpl, stored) {
+async function open(fetchImpl, stored, o = {}) {
   const dom = new JSDOM(html.replace('<script src="/app/login.js"></script>', '<script>' + login + '</script>').replace('<script src="sheets.js"></script>', '<script>' + sheets + '</script>'), {
-    url: 'https://block-ai-assistant.pages.dev/portal/', runScripts: 'dangerously',
+    url: o.url || 'https://block-ai-assistant.pages.dev/portal/', referrer: o.referrer, runScripts: 'dangerously',
     beforeParse(w) { w.fetch = fetchImpl; if (stored) w.localStorage.setItem('blockai:session', stored); w.HTMLElement.prototype.scrollIntoView = () => {}; }
   });
   await wait(50);
@@ -95,5 +95,20 @@ const T = 'a'.repeat(64);
   w2.eval(login);
   await w2.BlockAuth.ready;
   ok(w2.BlockAuth.user().id === 'reji' && w2.localStorage.getItem('blockai:session') === T && w2.document.querySelector('.lg').hidden, 'Scratchの中の画面は、ポータルでログインした人で自動ログイン（前の人の合言葉より優先）');
+  // 教室の時間の外に自動で開いたときは、ポータルではなく「新しいタブ」に近い画面
+  const cfgFetch = (classTime) => async (url) => (String(url).includes('action=config') ? res({ ok: true, active: false, classTime }) : res({ ok: true, auth: false }));
+  const isOff = (w) => / off/.test(w.document.documentElement.className);
+  w = await open(cfgFetch(false));
+  ok(isOff(w) && w.document.title === '新しいタブ' && !/ chk/.test(w.document.documentElement.className), '教室の時間外に自動で開くと、ポータルを出さず新しいタブの画面にする');
+  ok(w.document.querySelector('#offView a').getAttribute('href') === '/portal/?open', '新しいタブの画面から、ポータルも開ける');
+  { const lg = w.document.querySelector('.lg'); ok(!lg || w.getComputedStyle(lg).display === 'none', '新しいタブの画面には、ログイン画面を出さない'); }
+  w = await open(cfgFetch(true));
+  ok(!isOff(w) && w.document.title === 'みんなのポータル', '教室の時間は、ポータルを出す');
+  w = await open(cfgFetch(false), null, { url: 'https://block-ai-assistant.pages.dev/portal/?open' });
+  ok(!isOff(w), '時間外でも「ポータルを開く」から来たら、ポータルを出す');
+  w = await open(cfgFetch(false), null, { referrer: 'https://block-ai-assistant.pages.dev/teacher/' });
+  ok(!isOff(w), '時間外でも、このサイトのページのリンクから来たら、ポータルを出す');
+  w = await open(async (url) => { if (String(url).includes('action=config')) throw new Error('offline'); return res({ ok: true, auth: false }); });
+  ok(!isOff(w) && !/ chk/.test(w.document.documentElement.className), 'サーバーに聞けないときは、ポータルを出す');
   process.exit();
 })();
