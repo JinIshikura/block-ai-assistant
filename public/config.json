@@ -24,7 +24,7 @@
       {
         "label": "⬆ 新しい拡張機能があります",
         "view": "update",
-        "onlyBelow": "0.22.0",
+        "onlyBelow": "0.21.0",
         "style": "notice"
       }
     ]
@@ -40,5 +40,5 @@
       }
     ]
   },
-  "latestExtension": "0.22.0"
+  "latestExtension": "0.21.0"
 }

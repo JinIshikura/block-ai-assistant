@@ -1,4 +1,4 @@
-/* 見守り（日曜の教室の時間だけ）。ポータルを自動で開くのも教室の時間だけ
+/* 見守り（日曜の教室の時間だけ）
  *  - 1分おきに、Chromeでいま見えているタブを撮ってサーバーに送る
  *  - Scratch から離れて別のページを見ていたら、その時間と見ていたページを記録する
  *  - 記録する時間かどうかはサーバーが決める（先生の管理画面で設定）。生徒としてログインしていないときは何もしない
@@ -34,11 +34,6 @@ async function setBadge(on) {
 async function isOn() {
   const c = await getCfg();
   return !!(c && c.active);
-}
-// 教室の時間か（「記録する」を外していても、時間の中なら true）。サーバーにつながらないときは false
-async function isClassTime() {
-  const c = await getCfg();
-  return !!(c && (c.classTime !== undefined ? c.classTime : c.active));
 }
 
 // ---- スクショ ----
@@ -153,14 +148,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 // ---------------------------------------------------------------
-// Chrome を起動したら、教室のポータルを開く（教室の時間だけ。それ以外の時間はふつうに起動する）
+// Chrome を起動したら、教室のポータルを開く
 //  - 起動直後の空の「新しいタブ」があれば、それをポータルにする（タブを増やしすぎない）
 //  - すでにポータルが開いていれば、そのタブを前に出すだけ
 // ---------------------------------------------------------------
 const PORTAL = APP + '/portal/';
 async function openPortal() {
   try {
-    if (!(await isClassTime())) return;
     const tabs = await chrome.tabs.query({});
     const has = tabs.find((t) => (t.url || t.pendingUrl || '').indexOf(PORTAL) === 0);
     if (has) { await chrome.tabs.update(has.id, { active: true }); return; }
@@ -173,7 +167,6 @@ chrome.runtime.onStartup.addListener(() => { setTimeout(openPortal, 800); });
 
 // ---------------------------------------------------------------
 // Edge のときだけ、新しいタブを開いたら教室のポータルにする（Chrome はふつうの新しいタブのまま）
-//  教室の時間だけ。それ以外の時間は、Edge もふつうの新しいタブのまま
 // ---------------------------------------------------------------
 const IS_EDGE = (() => {
   try {
@@ -185,6 +178,5 @@ const NEWTAB = /^(edge|chrome):\/\/(newtab|new-tab-page)\/?$/;
 chrome.tabs.onCreated.addListener((tab) => {
   if (!IS_EDGE) return;
   const u = tab.pendingUrl || tab.url || '';
-  if (!NEWTAB.test(u)) return;
-  isClassTime().then((on) => { if (on) chrome.tabs.update(tab.id, { url: PORTAL }).catch(() => {}); }).catch(() => {});
+  if (NEWTAB.test(u)) chrome.tabs.update(tab.id, { url: PORTAL }).catch(() => {});
 });
