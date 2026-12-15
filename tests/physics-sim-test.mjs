@@ -1,0 +1,285 @@
+// 物理（重力）のブロックの動きのテスト：本物の scratch-vm と scratch-render（ヘッドレスの Chrome）で、
+//  落下・はねかえり・まさつ・坂・かべ・押し合い（重さ）・つみかさね・回転・クローンを確かめる
+//  node tests/physics-sim-test.mjs [名前のはじめ ...]（例：push rot）
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import fs from 'fs';
+const NM = '/home/claude/testenv/node_modules';
+const D = '/home/claude/block-ai-assistant/tests/physics';
+const R = '/home/claude/block-ai-assistant/';
+const files = {
+  '/lib/scratch-vm.js': NM + '/scratch-vm/dist/web/scratch-vm.js',
+  '/lib/scratch-render.js': NM + '/scratch-render/dist/web/scratch-render.js',
+  '/lib/scratch-storage.js': NM + '/scratch-storage/dist/web/scratch-storage.js',
+  '/physics-engine.js': process.env.ENGINE || (R + 'public/bridge/physics-engine.js'),
+  '/page.html': D + '/page.html'
+};
+const SV = JSON.parse(fs.readFileSync(D + '/svgs.json', 'utf8'));
+const WANT = process.argv.slice(2);
+const want = (k) => !WANT.length || WANT.some((w) => k.startsWith(w));
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'] });
+const p = await b.newPage();
+p.on('pageerror', (e) => console.log('pageerror', e.message));
+p.on('console', (m) => { if (m.type() === 'error') console.log('console', m.text().slice(0, 300)); });
+await p.route('http://t.local/**', async (r) => {
+  const u = new URL(r.request().url());
+  if (/\/chunks\//.test(u.pathname)) return r.fulfill({ path: NM + '/scratch-storage/dist/web/chunks/' + u.pathname.split('/').pop(), contentType: 'text/javascript' });
+  if (files[u.pathname]) return r.fulfill({ path: files[u.pathname], contentType: u.pathname.endsWith('.html') ? 'text/html' : 'text/javascript' });
+  if (u.pathname.startsWith('/asset/')) {
+    const md = u.pathname.slice(7).replace(/\.svg$/, '');
+    const key = Object.keys(SV.md5).find((k) => SV.md5[k] === md);
+    return r.fulfill({ body: key ? SV.svg[key] : '', contentType: 'image/svg+xml' });
+  }
+  return r.fulfill({ status: 404, body: 'nf' });
+});
+await p.goto('http://t.local/page.html');
+await p.waitForFunction(() => window.ready);
+
+const results = {};
+let fails = 0;
+async function run(name, src) {
+  if (!want(name)) return null;
+  const r = await p.evaluate(src);
+  results[name] = r;
+  return r;
+}
+const last = (r, k) => r.trace[r.trace.length - 1][k];
+const at = (r, k, f) => r.trace[f][k];
+const ser = (r, k) => r.trace.map((row) => row[k]);
+const ok = (c, msg) => { if (!c) fails++; console.log((c ? 'OK  ' : 'NG  ') + msg); };
+const ground = "{ name: '地面', svg: 'ground', x: 0, y: -160 }";
+const T = "[{type:'sprite',name:'地面'},{type:'sprite',name:'坂'},{type:'sprite',name:'かべ'},{type:'sprite',name:'台'},{type:'edge'}]";
+const TT = (...names) => "[{type:'sprite',name:'地面'},{type:'sprite',name:'かべ'},{type:'sprite',name:'台'},{type:'edge'}" + names.map((n) => ",{type:'sprite',name:'" + n + "'}").join('') + ']';
+const mod90 = (d) => { const m = ((d % 90) + 90) % 90; return Math.min(m, 90 - m); };
+
+// ===== 1. 落下と着地 =====
+let r = await run('fall', `runScenario({ frames: 60, sprites: [ ${ground}, { name: 'ボール', svg: 'ball', x: 0, y: 100, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0 }, targets: ${T} } } ] })`);
+if (r) {
+  const tr = ser(r, 'ボール');
+  const land = tr.findIndex((s) => +s.g === 1);
+  const rest = tr.slice(40).map((s) => s.y);
+  ok(land > 15 && land < 28, '落下：約0.7秒で着地（' + land + 'コマ目、計算では約21コマ）');
+  ok(Math.abs(last(r, 'ボール').y - -121) <= 2, '着地の高さ：地面(上端 y=-140)の上にのる（y=' + last(r, 'ボール').y + '）');
+  ok(Math.max(...rest) - Math.min(...rest) <= 1, '止まったあと、ガタガタしない（ゆれ ' + (Math.max(...rest) - Math.min(...rest)).toFixed(2) + 'px）');
+  ok(last(r, 'ボール').hit === '地面', 'ぶつかった相手がわかる（' + last(r, 'ボール').hit + '）');
+  console.log('    1コマの最大時間', r.maxStepMs.toFixed(2), 'ms / ブロック数', JSON.stringify(r.blocks), '（影をのぞく', JSON.stringify(r.real), '）');
+}
+// ===== 2. はねかえり =====
+r = await run('bounce', `runScenario({ frames: 320, sprites: [ ${ground}, { name: 'ボール', svg: 'ball', x: 0, y: 100, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0.8 }, targets: ${T} } } ] })`);
+if (r) {
+  const ys = r.trace.map((row) => row['ボール'].y);
+  const peaks = [];
+  for (let i = 1; i < ys.length - 1; i++) if (ys[i] > ys[i - 1] && ys[i] >= ys[i + 1] && ys[i] > -115) peaks.push(+ys[i].toFixed(1));
+  ok(peaks.length >= 3 && peaks.every((v, i) => i === 0 || v < peaks[i - 1]), 'はねかえり0.8：だんだん低くはねる（山の高さ ' + peaks.join(', ') + '）');
+  ok(+last(r, 'ボール').g === 1 && Math.abs(last(r, 'ボール').y - -121) <= 2, 'はねかえり0.8：最後は止まる');
+  const h1 = peaks[0] - -121, h0 = 100 - -121;
+  ok(Math.abs(h1 / h0 - 0.64) < 0.12, '1回目の高さ ≒ はねかえり² × 落ちた高さ（' + (h1 / h0).toFixed(2) + '、理論 0.64）');
+}
+// ===== 3. まさつ（すべりやすさ） =====
+for (const [slip, label] of [[0, 'ゴム(すべりやすさ0)'], [0.5, '木(0.5)'], [0.95, '氷(0.95)']]) {
+  r = await run('fric' + slip, `runScenario({ frames: 120, sprites: [ ${ground}, { name: 'はこ', svg: 'box', x: -200, y: -119, physics: { settings: { gravity: 1, slip: ${slip}, bounce: 0 }, targets: ${T} }, kid: (t, ids) => kidSetVelocityAfter(t, ids, 6, 10, 0) } ] })`);
+  if (!r) continue;
+  const tr = ser(r, 'はこ');
+  const dist = tr[tr.length - 1].x - -200;
+  const theory = slip >= 0.95 ? 1000 : 100 / (2 * (1 - slip));
+  console.log('    ' + label + '：すべった距離 ' + dist.toFixed(1) + 'px（クーロン摩擦の理論 ' + (slip >= 0.95 ? '端まで' : theory.toFixed(0) + 'px') + '）');
+  results['fric' + slip].dist = dist;
+}
+if (results.fric0 && results['fric0.5'] && results['fric0.95']) {
+  ok(results.fric0.dist < results['fric0.5'].dist && results['fric0.5'].dist < results['fric0.95'].dist, 'すべりやすいほど遠くまですべる');
+  ok(Math.abs(results.fric0.dist - 50) < 15, 'ゴム：理論（約50px）に近い');
+}
+// ===== 4. 坂 =====
+const slope = "{ name: '坂', svg: 'slope26', x: -40, y: -40 }";
+r = await run('rollball', `runScenario({ frames: 90, sprites: [ ${ground}, ${slope}, { name: 'ボール', svg: 'ball', x: -180, y: 60, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, rotate: true, radius: 19 }, targets: ${T} } } ] })`);
+if (r) {
+  const tr = ser(r, 'ボール');
+  ok(tr[tr.length - 1].x > -60, 'ボール（回転する）：坂を右へ転がり落ちる（x ' + tr[25].x + ' → ' + tr[tr.length - 1].x + '）');
+  const dirs = new Set(tr.map((s) => Math.round(s.d / 30)));
+  ok(dirs.size > 3, 'ボール：転がりながら回る（向き ' + tr[30].d + ' → ' + tr[60].d + '）');
+  ok(tr.slice(30).filter((s) => +s.rd === 1).length > 20, 'ボール：まるい形だと自動でわかる（転がりモード）');
+}
+r = await run('boxrubber', `runScenario({ frames: 90, sprites: [ ${ground}, ${slope}, { name: 'はこ', svg: 'box', x: -160, y: 60, physics: { settings: { gravity: 1, slip: 0, bounce: 0 }, targets: ${T} } } ] })`);
+if (r) {
+  const tr = ser(r, 'はこ');
+  const landed = tr.findIndex((s) => +s.g === 1);
+  const moved = Math.abs(tr[tr.length - 1].x - tr[Math.min(landed + 5, tr.length - 1)].x);
+  ok(landed > 0 && moved < 4, 'はこ（ゴム）：26°の坂でも止まる（静止摩擦。着地後の移動 ' + moved.toFixed(1) + 'px）');
+}
+r = await run('boxice', `runScenario({ frames: 90, sprites: [ ${ground}, ${slope}, { name: 'はこ', svg: 'box', x: -160, y: 60, physics: { settings: { gravity: 1, slip: 0.95, bounce: 0 }, targets: ${T} } } ] })`);
+if (r) {
+  const tr = ser(r, 'はこ');
+  ok(tr[tr.length - 1].x > -40, 'はこ（氷）：坂をすべり落ちる（x → ' + tr[tr.length - 1].x + '）');
+}
+// ===== 5. かべ（速くてもすり抜けない） =====
+r = await run('wall', `runScenario({ frames: 40, sprites: [ ${ground}, { name: 'かべ', svg: 'wall', x: 120, y: 0 }, { name: 'ボール', svg: 'ball', x: -150, y: -121, physics: { settings: { gravity: 1, slip: 0.95, bounce: 0 }, targets: ${T} }, kid: (t, ids) => kidSetVelocityAfter(t, ids, 3, 25, 0) } ] })`);
+if (r) {
+  const x = last(r, 'ボール').x;
+  ok(x < 110 && x > 85, '速さ25でも、かべ(x=110)の手前で止まる（x=' + x + '）');
+  ok(last(r, 'ボール').hit === 'かべ', 'かべにぶつかったとわかる');
+}
+// ===== 6. 当たる相手をえらばないと、すりぬける =====
+r = await run('pass', `runScenario({ frames: 60, sprites: [ ${ground}, { name: 'ボール', svg: 'ball', x: 0, y: 100, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0 }, targets: [{type:'edge'}] } } ] })`);
+if (r) {
+  const y = last(r, 'ボール').y;
+  ok(y < -135, '地面をえらばないと、すりぬけてステージのはしで止まる（y=' + y + '）');
+}
+// ===== 7. 重力の強さ（月） =====
+r = await run('moon', `runScenario({ frames: 120, sprites: [ ${ground}, { name: 'ボール', svg: 'ball', x: 0, y: 100, physics: { settings: { gravity: 0.17, slip: 0.5, bounce: 0 }, targets: ${T} } } ] })`);
+if (r) {
+  const land = r.trace.findIndex((row) => +row['ボール'].g === 1);
+  ok(land > 45, '月（重力0.17）：地球よりゆっくり落ちる（' + land + 'コマ、理論 約51コマ）');
+}
+
+// ===== 8. 押し合い（重さ） =====
+// 8a. 同じ重さ・はねかえり1 → ニュートンのゆりかご（ぶつかった方が止まり、相手が同じ速さで進む）
+const ballAt = (name, x, set, targets, kid) => `{ name: '${name}', svg: 'ball', x: ${x}, y: -121, physics: { settings: ${set}, targets: ${targets} }${kid ? ', kid: ' + kid : ''} }`;
+r = await run('push-elastic', `runScenario({ frames: 50, sprites: [ ${ground},
+  ${ballAt('A', -150, "{ gravity: 1, slip: 1, bounce: 1, mass: 1 }", TT('B'), '(t, ids) => kidSetVelocityAfter(t, ids, 3, 8, 0)')},
+  ${ballAt('B', 0, "{ gravity: 1, slip: 1, bounce: 1, mass: 1 }", TT('A'))} ] })`);
+if (r) {
+  const a = at(r, 'A', 34), bb = at(r, 'B', 34);
+  ok(Math.abs(+a.vx) < 1.5 && Math.abs(+bb.vx - 8) < 1.5, '同じ重さ・はねかえり1：ぶつかった方が止まり、相手が同じ速さで進む（A ' + (+a.vx).toFixed(2) + '、B ' + (+bb.vx).toFixed(2) + '）');
+  ok(Math.abs(+a.vx + +bb.vx - 8) < 0.6, '運動量が保存される（重さ×速さの合計 ' + (+a.vx + +bb.vx).toFixed(2) + '、はじめ 8）');
+}
+// 8b. 同じ重さ・はねかえり0 → いっしょに半分の速さ
+r = await run('push-inelastic', `runScenario({ frames: 50, sprites: [ ${ground},
+  ${ballAt('A', -150, "{ gravity: 1, slip: 1, bounce: 0, mass: 1 }", TT('B'), '(t, ids) => kidSetVelocityAfter(t, ids, 3, 8, 0)')},
+  ${ballAt('B', 0, "{ gravity: 1, slip: 1, bounce: 0, mass: 1 }", TT('A'))} ] })`);
+if (r) {
+  const a = at(r, 'A', 34), bb = at(r, 'B', 34);
+  ok(Math.abs(+a.vx - 4) < 1 && Math.abs(+bb.vx - 4) < 1, 'はねかえり0：くっついて半分の速さ4で進む（A ' + (+a.vx).toFixed(2) + '、B ' + (+bb.vx).toFixed(2) + '）');
+}
+// 8c. 重さ1が重さ4にぶつかる → 1.6（= 8×1÷5）
+r = await run('push-heavy', `runScenario({ frames: 50, sprites: [ ${ground},
+  ${ballAt('A', -150, "{ gravity: 1, slip: 1, bounce: 0, mass: 1 }", TT('B'), '(t, ids) => kidSetVelocityAfter(t, ids, 3, 8, 0)')},
+  ${ballAt('B', 0, "{ gravity: 1, slip: 1, bounce: 0, mass: 4 }", TT('A'))} ] })`);
+if (r) {
+  const bb = at(r, 'B', 34), a = at(r, 'A', 34);
+  ok(Math.abs(+bb.vx - 1.6) < 0.5, '重さ4の相手は、ゆっくり動く（B ' + (+bb.vx).toFixed(2) + '、理論 1.6）');
+  ok(Math.abs(+a.vx + 4 * +bb.vx - 8) < 1, '運動量が保存される（' + (+a.vx + 4 * +bb.vx).toFixed(2) + '、はじめ 8）');
+}
+// 8d. プレイヤーが歩いてはこを押す（重いはこほど、押しにくい）
+const walker = (targets) => `{ name: 'プレイヤー', svg: 'player', x: -150, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1, radius: 17 }, targets: ${targets} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['call', 'setV', [3, {v: '物理_速さy'}]]]]]) }`;
+for (const m of [1, 4]) {
+  r = await run('push-walk' + m, `runScenario({ frames: 90, sprites: [ ${ground}, ${walker(TT('はこ'))},
+    { name: 'はこ', svg: 'box', x: -60, y: -119, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: ${m} }, targets: ${TT('プレイヤー')} } } ] })`);
+  if (!r) continue;
+  results['push-walk' + m].moved = last(r, 'はこ').x - -60;
+  console.log('    重さ' + m + 'のはこ：押されて動いた距離 ' + results['push-walk' + m].moved.toFixed(1) + 'px（プレイヤー x=' + last(r, 'プレイヤー').x + '）');
+}
+if (results['push-walk1'] && results['push-walk4']) {
+  ok(results['push-walk1'].moved > 60, '重さ1のはこは、歩いて押せる（' + results['push-walk1'].moved.toFixed(0) + 'px）');
+  ok(results['push-walk4'].moved < results['push-walk1'].moved * 0.5, '重さ4のはこは、押しにくい（' + results['push-walk4'].moved.toFixed(0) + 'px）');
+  const tr = ser(results['push-walk1'], 'はこ'), pl = ser(results['push-walk1'], 'プレイヤー');
+  const gap = tr.map((s, i) => s.x - pl[i].x).slice(40);
+  ok(Math.min(...gap) > 30, 'プレイヤーは、はこにめりこまない（中心のきょり 最小 ' + Math.min(...gap).toFixed(1) + 'px）');
+}
+// 8e. つみかさね：はこの上にはこを落とす → のる。ゆれない
+r = await run('stack', `runScenario({ frames: 90, sprites: [ ${ground},
+  { name: 'したのはこ', svg: 'box', x: 0, y: -119, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0 }, targets: ${TT('うえのはこ')} } },
+  { name: 'うえのはこ', svg: 'box', x: 5, y: 60, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0 }, targets: ${TT('したのはこ')} } } ] })`);
+if (r) {
+  const top = ser(r, 'うえのはこ'), bot = ser(r, 'したのはこ');
+  const dy = top[top.length - 1].y - bot[bot.length - 1].y;
+  ok(Math.abs(dy - 40) <= 2, 'つみかさね：上のはこが下のはこにのる（高さの差 ' + dy.toFixed(1) + '、理論 40）');
+  ok(Math.abs(bot[bot.length - 1].y - -119) <= 2, '下のはこは、地面にめりこまない（y=' + bot[bot.length - 1].y + '）');
+  const ys = top.slice(50).map((s) => s.y);
+  ok(Math.max(...ys) - Math.min(...ys) <= 1, 'つみかさね：ガタガタしない（ゆれ ' + (Math.max(...ys) - Math.min(...ys)).toFixed(2) + 'px）');
+  ok(+top[top.length - 1].g === 1, '上のはこも「地面」の上にいる（ジャンプできる）');
+}
+// 8f. のせて運ぶ：はこの上に小さいはこ → 下のはこを押すと、上ものっていっしょに動く
+r = await run('carry', `runScenario({ frames: 110, sprites: [ ${ground}, ${walker(TT('はこ'))},
+  { name: 'はこ', svg: 'box', x: -60, y: -119, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1 }, targets: ${TT('プレイヤー', 'にもつ')} } },
+  { name: 'にもつ', svg: 'box', size: 50, x: -60, y: -90, physics: { settings: { gravity: 1, slip: 0.3, bounce: 0, mass: 0.5, radius: 10 }, targets: ${TT('はこ', 'プレイヤー')} } } ] })`);
+if (r) {
+  const box = ser(r, 'はこ'), load = ser(r, 'にもつ');
+  const f0 = 25, f1 = box.length - 1;
+  const mb = box[f1].x - box[f0].x, ml = load[f1].x - load[f0].x;
+  ok(mb > 40 && Math.abs(ml - mb) < mb * 0.35, 'のせて運ぶ：下のはこが動くと、上のにもつもいっしょに動く（はこ ' + mb.toFixed(0) + 'px、にもつ ' + ml.toFixed(0) + 'px）');
+  ok(load[f1].y > box[f1].y + 20, 'にもつは、はこの上にのったまま（にもつ y=' + load[f1].y + '、はこ y=' + box[f1].y + '）');
+}
+
+// ===== 9. 回転 =====
+// 9a. 平らなはこは、平らな地面で回らない
+r = await run('rot-flat', `runScenario({ frames: 60, sprites: [ ${ground}, { name: 'はこ', svg: 'box', x: 0, y: 0, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, rotate: true }, targets: ${T} } } ] })`);
+if (r) {
+  const tr = ser(r, 'はこ');
+  ok(tr.every((s) => Math.abs(s.d - 90) < 3), '回転する：平らなはこは、平らな地面で回らない（向き ' + Math.min(...tr.map((s) => s.d)) + '〜' + Math.max(...tr.map((s) => s.d)) + '）');
+}
+// 9b. 台のはしから大きくはみ出したはこは、かたむいて落ちる（回転しないなら、のったまま）
+const ledge = "{ name: '台', svg: 'ledge', x: -100, y: -40 }";
+for (const rot of [true, false]) {
+  r = await run('rot-ledge-' + rot, `runScenario({ frames: 70, sprites: [ ${ground}, ${ledge}, { name: 'はこ', svg: 'box', x: -4, y: 40, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, rotate: ${rot} }, targets: ${T} } } ] })`);
+  if (!r) continue;
+  const tr = ser(r, 'はこ');
+  if (rot) {
+    ok(tr[tr.length - 1].y < -100, '回転する：台から半分以上はみ出したはこは、かたむいて落ちる（y → ' + tr[tr.length - 1].y + '、向き ' + tr[tr.length - 1].d + '）');
+    ok(mod90(tr[tr.length - 1].d) < 8, '落ちたあとは、平らな面を下にして止まる（向き ' + tr[tr.length - 1].d + '）');
+  } else {
+    ok(tr[tr.length - 1].y > -10, '回転しない：はみ出しても台の上にのったまま（y=' + tr[tr.length - 1].y + '）');
+  }
+}
+// 9c. 少しだけはみ出したはこは、落ちない
+r = await run('rot-ledge-small', `runScenario({ frames: 60, sprites: [ ${ground}, ${ledge}, { name: 'はこ', svg: 'box', x: -30, y: 40, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, rotate: true }, targets: ${T} } } ] })`);
+if (r) {
+  const tr = ser(r, 'はこ');
+  ok(tr[tr.length - 1].y > -10 && Math.abs(tr[tr.length - 1].d - 90) < 5, '回転する：少しはみ出しただけなら、台の上で止まる（y=' + tr[tr.length - 1].y + '、向き ' + tr[tr.length - 1].d + '）');
+}
+// 9d. 角を下にして落ちたはこは、たおれて平らになる
+r = await run('rot-corner', `runScenario({ frames: 90, sprites: [ ${ground}, { name: 'はこ', svg: 'box', x: 0, y: 0, dir: 125, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, rotate: true }, targets: ${T} } } ] })`);
+if (r) {
+  const tr = ser(r, 'はこ');
+  ok(mod90(tr[tr.length - 1].d) < 6, '回転する：かたむいて落ちたはこは、たおれて平らになる（向き 125 → ' + tr[tr.length - 1].d + '）');
+  ok(Math.abs(tr[tr.length - 1].y - -119) < 4, 'たおれたあと、地面の上にのる（y=' + tr[tr.length - 1].y + '）');
+}
+// 9e. 坂に落ちたはこは、坂にそってかたむく
+r = await run('rot-slope', `runScenario({ frames: 60, sprites: [ ${ground}, ${slope}, { name: 'はこ', svg: 'box', x: -160, y: 60, physics: { settings: { gravity: 1, slip: 0, bounce: 0, rotate: true }, targets: ${T} } } ] })`);
+if (r) {
+  const tr = ser(r, 'はこ');
+  const d = tr[tr.length - 1].d;
+  ok(Math.abs(d - 116.6) < 8, '回転する：坂（26.6°）に落ちたはこは、坂にそってかたむく（向き ' + d + '、理論 116.6）');
+}
+
+// ===== 10. 重さ（ボール10こ、回転と押し合いあり） =====
+r = await run('perf', `runScenario({ frames: 60, sprites: [ ${ground}, ${slope} ].concat(Array.from({length: 10}, (_, i) => ({ name: 'ボール' + i, svg: 'ball', x: -200 + i * 44, y: 60 + (i % 3) * 30, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0.3, rotate: true, radius: 19 }, targets: [{type:'sprite',name:'地面'},{type:'sprite',name:'坂'},{type:'edge'}].concat(Array.from({length: 10}, (_, j) => j === i ? null : {type:'sprite', name: 'ボール' + j}).filter(Boolean)) } }))) })`);
+if (r) {
+  console.log('    ボール10こ（おたがいにぶつかる・回る）：1コマの最大 ' + r.maxStepMs.toFixed(1) + 'ms、平均 ' + (r.totalMs / 60).toFixed(1) + 'ms（1コマは33ms）');
+  ok(r.totalMs / 60 < 25, 'ボール10こでも1コマ25ms以内（このPCはGPUなし）');
+  const names = Array.from({ length: 10 }, (_, i) => 'ボール' + i);
+  let minD = 999;
+  for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) {
+    const a = last(r, names[i]), c = last(r, names[j]);
+    minD = Math.min(minD, Math.hypot(a.x - c.x, a.y - c.y));
+  }
+  ok(minD > 30, 'ボールどうしが重ならない（中心のきょり 最小 ' + minD.toFixed(1) + 'px）');
+}
+// ===== 11. クローン（自分のクローンどうしでも当たる・リストの欄を使い回す） =====
+r = await run('clones', `runScenario({ frames: 120, sprites: [ ${ground}, { name: 'たま', svg: 'ball', x: -100, y: 120, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0.2, rotate: true, radius: 19 }, targets: [{type:'sprite',name:'地面'},{type:'edge'},{type:'self'}] },
+  kid: (t, ids) => kidScript(t, ids, [['repeat', 12, []], ['clone'], ['repeat', 12, []], ['clone']]) } ] })`);
+if (r) {
+  const row = r.trace[r.trace.length - 1];
+  const keys = Object.keys(row).filter((k) => k.startsWith('たま'));
+  ok(keys.length === 3, 'クローンが2つできる（' + keys.length + 'こ）');
+  let minD = 999;
+  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) minD = Math.min(minD, Math.hypot(row[keys[i]].x - row[keys[j]].x, row[keys[i]].y - row[keys[j]].y));
+  ok(minD > 30, 'クローンどうしも重ならない（最小 ' + minD.toFixed(1) + 'px）');
+  ok(r.list.length === 1 + 3 * 12, 'みんなのリストは3台分だけ（' + r.list.length + 'こ）');
+}
+
+// ===== 12. 作品として保存・読みこみ直し（sb3 の形）をしても、同じように動く =====
+r = await run('roundtrip-push', `runScenario({ roundtrip: true, frames: 90, sprites: [ ${ground}, ${walker(TT('はこ'))},
+    { name: 'はこ', svg: 'box', x: -60, y: -119, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1 }, targets: ${TT('プレイヤー')} } } ] })`);
+if (r) {
+  const moved = last(r, 'はこ').x - -60;
+  ok(Math.abs(moved - (results['push-walk1'] ? results['push-walk1'].moved : moved)) < 2 && moved > 60, '保存して読みこみ直しても、押し合いが同じように動く（' + moved.toFixed(1) + 'px）');
+}
+r = await run('roundtrip-rot', `runScenario({ roundtrip: true, frames: 90, sprites: [ ${ground}, { name: 'はこ', svg: 'box', x: 0, y: 0, dir: 125, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, rotate: true }, targets: ${T} } } ] })`);
+if (r) {
+  const tr = ser(r, 'はこ');
+  ok(mod90(tr[tr.length - 1].d) < 6 && Math.abs(tr[tr.length - 1].y - -119) < 4, '保存して読みこみ直しても、回転（たおれて平らになる）が同じように動く（向き ' + tr[tr.length - 1].d + '）');
+}
+
+if (process.env.SAVE) fs.writeFileSync(process.env.SAVE, JSON.stringify(results, null, 1));
+console.log(fails ? '失敗 ' + fails : 'ぜんぶOK');
+await b.close();
+if (fails) process.exitCode = 1;

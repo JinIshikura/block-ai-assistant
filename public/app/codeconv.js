@@ -749,7 +749,8 @@
         used.push(sc.topId);
       } catch (e) {
         if (!(e instanceof Unsupported)) throw e;
-        skipped.push({ topId: sc.topId, reason: e.message });
+        // 画面右下の「物理（重力）」で入れたスクリプト（物理のブロックで動く）は、べつに数える
+        skipped.push({ topId: sc.topId, reason: e.message, physics: /^自作ブロック「物理/.test(e.message) });
       }
     });
     let lines;
@@ -769,10 +770,10 @@
     });
     head.push('# 使える関数：' + fnList.join('、'));
     if (opts && opts.base === 1) head.push('# 添字は1から');
-    if (skipped.length) {
-      head.push((lang === 'py' ? '# ' : '# ') + 'コードにできないブロックがあるスクリプトが ' + skipped.length + ' 個あります（そのスクリプトはブロックのまま残ります）');
-      head.push('');
-    }
+    const other = skipped.filter((s) => !s.physics).length;
+    if (other) head.push('# コードにできないブロックがあるスクリプトが ' + other + ' 個あります（そのスクリプトはブロックのまま残ります）');
+    if (skipped.length > other) head.push('# 物理（重力）のスクリプトは、ブロックのまま動きます');
+    if (skipped.length) head.push('');
     if (!used.length && !skipped.length) head.push('# スクリプトはまだありません');
     head.push('');
     return { text: head.concat(lines).join('\n'), used, skipped, defs };

@@ -1,0 +1,195 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<canvas id="c" width="480" height="360" style="width:480px;height:360px;border:1px solid #ccc"></canvas>
+<script src="/lib/scratch-storage.js"></script>
+<script src="/lib/scratch-render.js"></script>
+<script src="/lib/scratch-vm.js"></script>
+<script src="/physics-engine.js"></script>
+<script>
+// にせの時計（1コマ = 1/30秒ずつ進める）
+const RealDate = Date;
+let fakeNow = new RealDate(2026, 11, 15, 10, 0, 0).getTime();
+window.Date = class extends RealDate {
+  constructor(...a) { if (a.length === 0) super(fakeNow); else super(...a); }
+};
+
+const SVGDATA = {"svg": {"ball": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"40\"><circle cx=\"20\" cy=\"20\" r=\"19\" fill=\"#f59e0b\"/><rect x=\"18\" y=\"2\" width=\"4\" height=\"18\" fill=\"#7c2d12\"/></svg>", "box": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"40\"><rect x=\"0\" y=\"0\" width=\"40\" height=\"40\" fill=\"#60a5fa\"/></svg>", "ground": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"480\" height=\"40\"><rect x=\"0\" y=\"0\" width=\"480\" height=\"40\" fill=\"#16a34a\"/></svg>", "wall": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"360\"><rect x=\"0\" y=\"0\" width=\"20\" height=\"360\" fill=\"#64748b\"/></svg>", "slope26": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"200\"><polygon points=\"0,0 400,200 0,200\" fill=\"#a3a3a3\"/></svg>", "slope14": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"100\"><polygon points=\"0,0 400,100 0,100\" fill=\"#a3a3a3\"/></svg>", "slope45": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"300\"><polygon points=\"0,0 300,300 0,300\" fill=\"#a3a3a3\"/></svg>", "empty": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2\" height=\"2\"></svg>", "ledge": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"160\" height=\"40\"><rect x=\"0\" y=\"0\" width=\"160\" height=\"40\" fill=\"#78716c\"/></svg>", "plank": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"20\"><rect x=\"0\" y=\"0\" width=\"120\" height=\"20\" fill=\"#b45309\"/></svg>", "player": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"50\"><rect x=\"0\" y=\"0\" width=\"30\" height=\"50\" rx=\"6\" fill=\"#ef4444\"/></svg>", "bigbox": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"60\"><rect x=\"0\" y=\"0\" width=\"60\" height=\"60\" fill=\"#8b5cf6\"/></svg>"}, "md5": {"ball": "c86120f1c836bba847d5a3004063240b", "box": "d78556cc809d7cc8688aa5c00ca7ce9f", "ground": "1056175ce1f73c4df1bf279674bc6ab9", "wall": "6c89e3b402fcdb080303803772e00910", "slope26": "077f4a8f2801f3fc1451a615545bf51a", "slope14": "d4bb19fe3d16d5c769ab9f12f58118ab", "slope45": "5c74006ff7c66334471fa29945892d3f", "empty": "fda0b140d32416dde40151e4d4d4fd29", "ledge": "90cf4d55b21deb6d348a5c2180dfc740", "plank": "40c52a288c5ff2e2ee96163302898d4f", "player": "f9c5d7292c534cbae2b8eac275a18e54", "bigbox": "6b535df0353228f7f2f727f548f0d03e"}};
+const SVG = SVGDATA.svg, MD5 = SVGDATA.md5;
+const SIZE = { ball: [40, 40], box: [40, 40], ground: [480, 40], wall: [20, 360], slope26: [400, 200], slope14: [400, 100], slope45: [300, 300], ledge: [160, 40], plank: [120, 20], player: [30, 50], bigbox: [60, 60] };
+
+let vm, renderer;
+async function makeVM() {
+  const SS = window.ScratchStorage.ScratchStorage || window.ScratchStorage.default || window.ScratchStorage;
+  const SR = window.ScratchRender.default || window.ScratchRender;
+  const VMC = window.VirtualMachine.default || window.VirtualMachine;
+  const storage = new SS();
+  const AT = storage.AssetType;
+  storage.addWebStore([AT.ImageVector], (asset) => '/asset/' + asset.assetId + '.svg');
+  vm = new VMC();
+  vm.attachStorage(storage);
+  renderer = new SR(document.getElementById('c'));
+  vm.attachRenderer(renderer);
+  renderer.setBackgroundColor(1, 1, 1);
+  vm.runtime.currentStepTime = 1000 / 30;
+}
+
+// scenario: { sprites:[{name, svg, x, y, dir, physics:{settings, targets}, script:[kid blocks spec]}], frames }
+async function runScenario(sc) {
+  await makeVM();
+  window.__frames = [];
+  const targets = [{ isStage: true, name: 'Stage', variables: {}, lists: {}, broadcasts: {}, blocks: {}, comments: {}, currentCostume: 0,
+    costumes: [{ name: 'bg', assetId: MD5.empty, md5ext: MD5.empty + '.svg', dataFormat: 'svg', rotationCenterX: 240, rotationCenterY: 180 }], sounds: [], volume: 100, layerOrder: 0, tempo: 60, videoTransparency: 50, videoState: 'on', textToSpeechLanguage: null }];
+  sc.sprites.forEach((s, i) => {
+    const [w, h] = SIZE[s.svg];
+    targets.push({ isStage: false, name: s.name, variables: {}, lists: {}, broadcasts: {}, blocks: {}, comments: {}, currentCostume: 0,
+      costumes: [{ name: s.svg, assetId: MD5[s.svg], md5ext: MD5[s.svg] + '.svg', dataFormat: 'svg', rotationCenterX: s.cx ?? w / 2, rotationCenterY: s.cy ?? h / 2 }],
+      sounds: [], volume: 100, layerOrder: i + 1, visible: true, x: s.x, y: s.y, size: s.size || 100, direction: s.dir ?? 90, draggable: false, rotationStyle: 'all around' });
+  });
+  const project = { targets, monitors: [], extensions: [], meta: { semver: '3.0.0', vm: '0.2.0', agent: '' } };
+  console.log('load start');
+  await vm.loadProject(JSON.stringify(project));
+  console.log('load done', vm.runtime.targets.length);
+  // SVG の絵が読みこまれるのを待つ（当たり判定は絵のピクセルで調べるため）
+  for (let i = 0; i < 20; i++) { await new Promise((r) => setTimeout(r, 50)); renderer.draw(); }
+  // 物理を入れる（本番と同じく createBlock で）
+  const stage = vm.runtime.getTargetForStage();
+  stage.createVariable('physlist', BaiPhysics.LIST, 'list');
+  const tInfo = {};
+  const phys = sc.sprites.filter((s) => s.physics);
+  const physNames = new Set(phys.map((s) => s.name));
+  const interacts = (s) => s.physics.targets.some((tg) => tg.type === 'self' || (tg.type === 'sprite' && physNames.has(tg.name)))
+    || phys.some((o) => o !== s && o.physics.targets.some((tg) => tg.type === 'sprite' && tg.name === s.name));
+  for (const s of sc.sprites) {
+    if (!s.physics) continue;
+    const t = vm.runtime.getSpriteTargetByName(s.name);
+    const flags = { rotate: !!s.physics.settings.rotate, interact: s.physics.interact ?? interacts(s) };
+    const probe = BaiPhysics.compile(Object.assign({ spriteName: s.name, targets: s.physics.targets, settings: s.physics.settings, varId: () => 'x', listId: () => 'physlist' }, flags));
+    const ids = {};
+    probe.vars.forEach((name, k) => { const id = s.name + '_v' + k; ids[name] = id; t.createVariable(id, name, ''); });
+    const out = BaiPhysics.compile(Object.assign({ spriteName: s.name, targets: s.physics.targets, settings: s.physics.settings, varId: (n) => ids[n], listId: () => 'physlist', idPrefix: s.name }, flags));
+    out.blocks.forEach((b) => t.blocks.createBlock(b));
+    tInfo[s.name] = { ids, count: out.blocks.length, real: out.blocks.filter((b) => !b.shadow).length, flags };
+    // こどもが書くスクリプト（例）
+    if (s.kid) s.kid(t, ids);
+  }
+  
+  // 作品として保存して、読みこみ直しても動くか（sb3 の形にしても、こわれないか）
+  if (sc.roundtrip) {
+    const json = vm.toJSON();
+    window.__sb3size = json.length;
+    await vm.loadProject(json);
+    for (let i = 0; i < 20; i++) { await new Promise((r) => setTimeout(r, 50)); renderer.draw(); }
+  }
+  vm.greenFlag();
+  console.log('flag');
+  const trace = [];
+  const t0 = performance.now();
+  let stepMs = 0;
+  for (let f = 0; f < sc.frames; f++) {
+    fakeNow += 1000 / 30;
+    if (sc.input) sc.input(f, vm);
+    const a = performance.now();
+    vm.runtime._step();
+
+    stepMs = Math.max(stepMs, performance.now() - a);
+    const row = { f };
+    vm.runtime.targets.filter((t) => !t.isStage).forEach((t, k) => {
+      const key = t.isOriginal ? t.getName() : t.getName() + '#' + k;
+      const v = (n) => { const id = tInfo[t.getName()] && tInfo[t.getName()].ids[n]; const vv = id && t.variables[id]; return vv ? vv.value : undefined; };
+      row[key] = { x: +t.x.toFixed(2), y: +t.y.toFixed(2), d: +t.direction.toFixed(1), vx: v('物理_速さx'), vy: v('物理_速さy'), g: v('物理_地面'), hit: v('物理_相手'), w: v('物理_回転の速さ'), rd: v('物理_まるい'), bl: v('物理_のっている') };
+    });
+    trace.push(row);
+    if (sc.capture && f % sc.capture === 0) { renderer.draw(); (window.__frames = window.__frames || []).push(document.getElementById('c').toDataURL('image/jpeg', 0.85)); }
+  }
+  return { trace, totalMs: performance.now() - t0, maxStepMs: stepMs, blocks: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.count])), real: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.real])), list: (vm.runtime.getTargetForStage().lookupVariableById('physlist') || {}).value };
+}
+
+// こどものスクリプト：旗のあと、待ってから速さを決める（物理で速さを決める x y）
+function kidSetVelocityAfter(t, ids, frames, x, y) {
+  // 「緑の旗」→「n回くり返す（何もしない）」→「物理で速さを決める x y」
+  const P = BaiPhysics.P.setV;
+  const def = Object.values(t.blocks._blocks).find((b) => b.opcode === 'procedures_prototype' && b.mutation.proccode === P.code);
+  const argIds = JSON.parse(def.mutation.argumentids);
+  const id = (s) => t.getName() + '_k_' + s;
+  const blocks = [
+    { id: id('hat'), opcode: 'event_whenflagclicked', next: id('rep'), parent: null, inputs: {}, fields: {}, shadow: false, topLevel: true, x: 0, y: 0 },
+    { id: id('rep'), opcode: 'control_repeat', next: id('call'), parent: id('hat'), inputs: { TIMES: { name: 'TIMES', block: id('n'), shadow: id('n') }, SUBSTACK: { name: 'SUBSTACK', block: null, shadow: null } }, fields: {}, shadow: false, topLevel: false },
+    { id: id('n'), opcode: 'math_whole_number', next: null, parent: id('rep'), inputs: {}, fields: { NUM: { name: 'NUM', value: String(frames) } }, shadow: true, topLevel: false },
+    { id: id('call'), opcode: 'procedures_call', next: null, parent: id('rep'), inputs: {
+      [argIds[0]]: { name: argIds[0], block: id('a0'), shadow: id('a0') }, [argIds[1]]: { name: argIds[1], block: id('a1'), shadow: id('a1') } }, fields: {}, shadow: false, topLevel: false,
+      mutation: { tagName: 'mutation', children: [], proccode: P.code, argumentids: JSON.stringify(argIds), warp: 'false' } },
+    { id: id('a0'), opcode: 'text', next: null, parent: id('call'), inputs: {}, fields: { TEXT: { name: 'TEXT', value: String(x) } }, shadow: true, topLevel: false },
+    { id: id('a1'), opcode: 'text', next: null, parent: id('call'), inputs: {}, fields: { TEXT: { name: 'TEXT', value: String(y) } }, shadow: true, topLevel: false }
+  ];
+  blocks.forEach((b) => t.blocks.createBlock(b));
+}
+
+// こどものスクリプトを作る（テスト用の小さな書き方）
+//  kidScript(t, ids, [['repeat', 5, []], ['call', 'setV', [3, {v:'物理_速さy'}]], ['forever', [...]]])
+function kidScript(t, ids, body, hat) {
+  let n = 0;
+  const id = () => t.getName() + '_kid_' + (kidScript.c = (kidScript.c || 0) + 1);
+  const mk = (b) => { t.blocks.createBlock(b); return b; };
+  const proto = (code) => Object.values(t.blocks._blocks).find((b) => b.opcode === 'procedures_prototype' && b.mutation.proccode === code);
+  function val(parent, name, a) {
+    if (a && typeof a === 'object' && a.v) {
+      const sid = id();
+      mk({ id: sid, opcode: 'text', next: null, parent, inputs: {}, fields: { TEXT: { name: 'TEXT', value: '' } }, shadow: true, topLevel: false });
+      const vid = id();
+      mk({ id: vid, opcode: 'data_variable', next: null, parent, inputs: {}, fields: { VARIABLE: { name: 'VARIABLE', value: a.v, id: ids[a.v], variableType: '' } }, shadow: false, topLevel: false });
+      return { name, block: vid, shadow: sid };
+    }
+    const sid = id();
+    mk({ id: sid, opcode: 'text', next: null, parent, inputs: {}, fields: { TEXT: { name: 'TEXT', value: String(a) } }, shadow: true, topLevel: false });
+    return { name, block: sid, shadow: sid };
+  }
+  function stmts(list, parent) {
+    let first = null, prev = null;
+    list.forEach((st) => {
+      const bid = id();
+      const pid = prev ? prev.id : parent;
+      let b;
+      if (st[0] === 'repeat' || st[0] === 'forever') {
+        b = { id: bid, opcode: st[0] === 'repeat' ? 'control_repeat' : 'control_forever', next: null, parent: pid, inputs: {}, fields: {}, shadow: false, topLevel: false };
+        mk(b);
+        if (st[0] === 'repeat') {
+          const nid = id();
+          mk({ id: nid, opcode: 'math_whole_number', next: null, parent: bid, inputs: {}, fields: { NUM: { name: 'NUM', value: String(st[1]) } }, shadow: true, topLevel: false });
+          b.inputs.TIMES = { name: 'TIMES', block: nid, shadow: nid };
+        }
+        const inner = stmts(st[0] === 'repeat' ? st[2] : st[1], bid);
+        b.inputs.SUBSTACK = { name: 'SUBSTACK', block: inner ? inner.id : null, shadow: null };
+      } else if (st[0] === 'call') {
+        const p = BaiPhysics.P[st[1]];
+        const pr = proto(p.code);
+        const argIds = JSON.parse(pr.mutation.argumentids);
+        b = { id: bid, opcode: 'procedures_call', next: null, parent: pid, inputs: {}, fields: {}, shadow: false, topLevel: false,
+          mutation: { tagName: 'mutation', children: [], proccode: p.code, argumentids: JSON.stringify(argIds), warp: 'false' } };
+        mk(b);
+        (st[2] || []).forEach((a, i) => { b.inputs[argIds[i]] = val(bid, argIds[i], a); });
+      } else if (st[0] === 'goto') {
+        b = { id: bid, opcode: 'motion_gotoxy', next: null, parent: pid, inputs: {}, fields: {}, shadow: false, topLevel: false };
+        mk(b);
+        ['X', 'Y'].forEach((k, i) => { const nid = id(); mk({ id: nid, opcode: 'math_number', next: null, parent: bid, inputs: {}, fields: { NUM: { name: 'NUM', value: String(st[1 + i]) } }, shadow: true, topLevel: false }); b.inputs[k] = { name: k, block: nid, shadow: nid }; });
+      } else if (st[0] === 'clone') {
+        b = { id: bid, opcode: 'control_create_clone_of', next: null, parent: pid, inputs: {}, fields: {}, shadow: false, topLevel: false };
+        mk(b);
+        const mid = id();
+        mk({ id: mid, opcode: 'control_create_clone_of_menu', next: null, parent: bid, inputs: {}, fields: { CLONE_OPTION: { name: 'CLONE_OPTION', value: '_myself_' } }, shadow: true, topLevel: false });
+        b.inputs.CLONE_OPTION = { name: 'CLONE_OPTION', block: mid, shadow: mid };
+      } else throw new Error('kid ' + st[0]);
+      if (prev) prev.next = b.id;
+      if (!first) first = b;
+      prev = b;
+    });
+    return first;
+  }
+  const hid = id();
+  const h = mk({ id: hid, opcode: hat || 'event_whenflagclicked', next: null, parent: null, inputs: {}, fields: {}, shadow: false, topLevel: true, x: 0, y: 0 });
+  const first = stmts(body, hid);
+  h.next = first ? first.id : null;
+}
+window.kidScript = kidScript;
+window.runScenario = runScenario;
+window.kidSetVelocityAfter = kidSetVelocityAfter;
+window.ready = true;
+</script></body></html>

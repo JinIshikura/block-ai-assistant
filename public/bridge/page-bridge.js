@@ -78,6 +78,58 @@
   }
 
   // ---------------------------------------------------------------
+  // 物理（重力）：画面右下のチェックで入れたブロック（物理エンジン）
+  //  AIに見せる作品の説明や、ブロック数の記録には、中身を入れない（とても長いので）
+  // ---------------------------------------------------------------
+  const PHYS_STEP = '物理_1コマ すすめる';
+  function physCode(B, b) {
+    if (!b) return '';
+    if (b.opcode === 'procedures_call') return (b.mutation && b.mutation.proccode) || '';
+    if (b.opcode === 'procedures_definition') {
+      const pr = B[b.inputs && b.inputs.custom_block && b.inputs.custom_block.block];
+      return (pr && pr.mutation && pr.mutation.proccode) || '';
+    }
+    return '';
+  }
+  function physicsTops(t) {
+    const B = t.blocks._blocks;
+    const out = new Set();
+    t.blocks.getScripts().forEach((id) => {
+      const b = B[id];
+      if (!b) return;
+      if (b.opcode === 'procedures_definition') { if (/^物理/.test(physCode(B, b))) out.add(id); return; }
+      if (b.opcode !== 'event_whenflagclicked' && b.opcode !== 'control_start_as_clone') return;
+      let cur = b.next ? B[b.next] : null;
+      let ok = false;
+      let guard = 0;
+      while (cur && guard++ < 30) {
+        if (cur.opcode === 'procedures_call' && /^物理/.test(physCode(B, cur))) { /* 物理のブロック */ } else if (cur.opcode === 'control_forever') {
+          const inner = B[cur.inputs && cur.inputs.SUBSTACK && cur.inputs.SUBSTACK.block];
+          if (!inner || inner.next || physCode(B, inner) !== PHYS_STEP) return;
+          ok = true;
+        } else return;
+        cur = cur.next ? B[cur.next] : null;
+      }
+      if (ok) out.add(id);
+    });
+    return out;
+  }
+  function blocksUnder(B, tops) {
+    const seen = new Set();
+    const stack = Array.from(tops);
+    while (stack.length) {
+      const id = stack.pop();
+      const b = B[id];
+      if (!b || seen.has(id)) continue;
+      seen.add(id);
+      if (b.next) stack.push(b.next);
+      Object.values(b.inputs || {}).forEach((inp) => { if (inp.block) stack.push(inp.block); if (inp.shadow) stack.push(inp.shadow); });
+    }
+    return seen;
+  }
+  const PHYS_PUBLIC_VARS = ['物理_速さx', '物理_速さy', '物理_地面', '物理_相手'];
+
+  // ---------------------------------------------------------------
   // スプライトさがし
   // ---------------------------------------------------------------
   function targetByName(vm, name) {
@@ -165,7 +217,9 @@
   }
 
   function varsText(vm, t) {
-    const vs = Object.values(t.variables || {});
+    const all = Object.values(t.variables || {});
+    const hidden = all.filter((x) => /^物理_/.test(x.name) && PHYS_PUBLIC_VARS.indexOf(x.name) < 0 && (x.type === '' || x.type === 'list'));
+    const vs = all.filter((x) => hidden.indexOf(x) < 0);
     const v = vs.filter((x) => x.type === '').map((x) => x.name + '=' + JSON.stringify(shortVal(x.value)) + monitorText(vm, x.id));
     const l = vs.filter((x) => x.type === 'list').map((x) => x.name + '[' + (Array.isArray(x.value) ? x.value.length : 0) + '件]' + (x.name === MEMO_NAME ? '（AIアシスタントの記録用。さわらない）' : '') + monitorText(vm, x.id));
     const m = vs.filter((x) => x.type === 'broadcast_msg').map((x) => x.name);
@@ -173,6 +227,7 @@
     if (v.length) out.push('  変数: ' + v.join(', '));
     if (l.length) out.push('  リスト: ' + l.join(', '));
     if (m.length) out.push('  メッセージ: ' + m.join(', '));
+    if (hidden.length) out.push('  （物理（重力）のブロック用の変数・リスト ' + hidden.length + ' こは省略。さわらない）');
     return out;
   }
 
@@ -202,7 +257,13 @@
       if (sounds.length) lines.push('  音: ' + sounds.join(', '));
       varsText(vm, t).forEach((x) => lines.push(x));
       const blocks = t.blocks;
-      const tops = blocks.getScripts();
+      const ptops = t.isStage ? new Set() : physicsTops(t);
+      if (ptops.size) {
+        lines.push('  物理（重力）: ON。画面右下の「物理（重力）」のチェックで入れたブロックがあります（中身は省略。さわらない）。');
+        lines.push('    自分のスクリプトで使えるブロック: 物理でジャンプ (強さ)、物理で速さを決める (x) (y)、物理で力をくわえる (x) (y)、物理で発射する (向き) (速さ)、物理で回す (回る速さ)、物理をとめる、物理をうごかす');
+        lines.push('    使える変数: 物理_速さx、物理_速さy、物理_地面（1なら地面の上）、物理_相手（さいごにぶつかった相手の名前）。重力などの数字は、右下の「⚙ 設定」で変える');
+      }
+      const tops = blocks.getScripts().filter((id) => !ptops.has(id));
       if (!tops.length) {
         lines.push('  スクリプト: なし');
       } else {
@@ -2203,7 +2264,9 @@
           if (!t.isStage) costumes += (t.sprite && t.sprite.costumes || []).length;
           Object.values(t.variables || {}).forEach((v) => { if (vars.length < 10 && v && v.name && v.type !== 'broadcast_msg') vars.push(String(v.name).slice(0, 20)); });
           const bs = t.blocks && t.blocks._blocks ? Object.values(t.blocks._blocks) : [];
-          bs.filter((b) => !b.shadow).forEach((b) => { blocks++; const c = String(b.opcode || '').split('_')[0]; cats[c] = (cats[c] || 0) + 1; });
+          // 物理（重力）のチェックで入れたブロックは数えない
+          const skip = t.isStage ? new Set() : blocksUnder(t.blocks._blocks, physicsTops(t));
+          bs.filter((b) => !b.shadow && !skip.has(b.id)).forEach((b) => { blocks++; const c = String(b.opcode || '').split('_')[0]; cats[c] = (cats[c] || 0) + 1; });
         });
       } catch (e) { return; }
       let title = '';
@@ -2213,6 +2276,17 @@
     }
     setTimeout(snap, 3 * 60e3);
     setInterval(snap, 10 * 60e3);
+  })();
+
+  // 物理（重力）のチェックボックス（/bridge/physics.js）が使う
+  window.__blockAiApi = { findVM, findWorkspace, refresh };
+  (function loadPhysics() {
+    try {
+      if (window.__baiPhysicsUI || !/^\/projects\//.test(location.pathname)) return;
+      const s = document.createElement('script');
+      s.src = 'https://block-ai-assistant.pages.dev/bridge/physics.js?h=' + Math.floor(Date.now() / 600000);
+      (document.head || document.documentElement).appendChild(s);
+    } catch (e) { /* noop */ }
   })();
 
   window.addEventListener('message', async (ev) => {

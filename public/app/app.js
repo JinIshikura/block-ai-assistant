@@ -1231,7 +1231,8 @@
     fillSprites(data);
     updateGutter();
     if (!keepMsg) {
-      if (r.skipped.length) codeMessage('info', 'コードにできないブロック（自作ブロックや、「〜とき」がないブロックのかたまりなど）があるスクリプトが ' + r.skipped.length + ' 個あります。それはブロックのまま残ります。');
+      const other = r.skipped.filter((s) => !s.physics).length;
+      if (other) codeMessage('info', 'コードにできないブロック（自作ブロックや、「〜とき」がないブロックのかたまりなど）があるスクリプトが ' + other + ' 個あります。それはブロックのまま残ります。');
       else codeMessage('', '');
     }
   }
