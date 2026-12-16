@@ -17,7 +17,7 @@
   // ---------------------------------------------------------------
   // 設定の初期値と、えらびやすい数字
   // ---------------------------------------------------------------
-  const DEFAULTS = { gravity: 1, slip: 0.5, bounce: 0.2, mass: 1, rotate: false, air: 0, radius: 20 };
+  const DEFAULTS = { gravity: 1, slip: 0.5, bounce: 0.2, mass: 1, rotate: false, air: 0, shape: 'box', width: 40, height: 40 };
   const PRESETS = {
     gravity: [['無重力', 0], ['月', 0.17], ['火星', 0.38], ['地球', 1], ['木星', 2.53]],
     slip: [['ゴム', 0], ['木', 0.5], ['氷', 0.95]],
@@ -33,8 +33,11 @@
     mass: { call: 'setup', i: 3, v: 'MASS' },
     rotate: { call: 'setup', i: 4, v: 'ROT' },
     air: { call: 'setup2', i: 0, v: 'AIR' },
-    radius: { call: 'setup2', i: 1, v: 'R' }
+    shape: { call: 'setup2', i: 1, v: 'SHAPE' },
+    width: { call: 'setup2', i: 2, v: 'BW' },
+    height: { call: 'setup2', i: 3, v: 'BH' }
   };
+  const isCircle = (v) => /^(まる|1|circle|true)$/.test(String(v).trim());
 
   // ---------------------------------------------------------------
   // 作品の中の物理ブロックを読む
@@ -48,7 +51,9 @@
     }
     return '';
   }
-  const engineCodes = () => new Set(Object.values(E().P).map((p) => p.code));
+  // 前の版のブロック（LEGACY）も、物理のブロックとして読む（作り直すときに消すため）
+  const engineCodes = () => new Set(Object.values(E().P).map((p) => p.code).concat(E().LEGACY || []));
+  const LEGACY_SETUP2 = '物理のくわしいせってい 空気 %s 半径 %s';
   const keyOfCode = (code) => Object.keys(E().P).find((k) => E().P[k].code === code) || '';
 
   // スクリプトの中のブロックを、ぜんぶたどる
@@ -109,6 +114,7 @@
         if (!codes.has(code)) return;
         info.defs[code] = id;
         info.defTops.push(id);
+        if ((E().LEGACY || []).indexOf(code) >= 0) info.legacy = true;
         const pr = B[b.inputs.custom_block.block];
         try { info.argIds[code] = JSON.parse(pr.mutation.argumentids || '[]'); } catch (e) { /* noop */ }
         info.pos['def:' + code] = { x: b.x, y: b.y };
@@ -122,6 +128,7 @@
         if (c === P.step.code) usesStep = true;
         if (c === P.setup.code && !info.setupCall) info.setupCall = x.id;
         if (c === P.setup2.code && !info.setup2Call) info.setup2Call = x.id;
+        if (c === LEGACY_SETUP2) { info.legacy = true; if (!info.setup2Call) { info.setup2Call = x.id; info.setup2Legacy = true; } }
       });
       if (!usesStep) return;
       if (b.opcode === 'control_start_as_clone') {
@@ -135,7 +142,7 @@
     info.hasEngine = !!info.defs[P.step.code];
     info.enabled = info.hasEngine && info.runners.length > 0;
     info.rotateCode = !!info.defs[P.rotate.code];
-    info.interact = !!info.defs[P.bump.code];
+    info.interact = !!info.defs[P.bodies.code];
     // 設定（数字）
     const s = Object.assign({}, DEFAULTS);
     info.literal = {};
@@ -143,10 +150,13 @@
       const sl = SLOTS[k];
       const callId = sl.call === 'setup' ? info.setupCall : info.setup2Call;
       if (!callId) return;
+      // 前の版のくわしいせっていは「空気」だけ読む
+      if (sl.call === 'setup2' && info.setup2Legacy && sl.i > 0) return;
       const a = argValue(B, B[callId], sl.i);
       info.literal[k] = a.literal;
       if (!a.literal) return;
       if (k === 'rotate') s.rotate = /^(する|ころがる|1|true)$/.test(String(a.value).trim());
+      else if (k === 'shape') s.shape = isCircle(a.value) ? 'circle' : 'box';
       else if (String(a.value).trim() !== '' && isFinite(Number(a.value))) s[k] = Number(a.value);
     });
     info.settings = s;
@@ -171,7 +181,26 @@
         }
         cur = cur.next ? B[cur.next] : null;
       }
+      info.hitTargets = list.slice();
       info.targets = list;
+    }
+    // 物理スプライトの相手（「とうろく する」の中で、リストに書く「当たる相手」の文字 |名前|名前|）
+    info.maskTargets = [];
+    const reg = info.defs[P.register.code];
+    if (reg) {
+      const F = E().F;
+      walkDef(B, reg, (x) => {
+        if (x.opcode !== 'data_replaceitemoflist') return;
+        const idx = B[x.inputs.INDEX && x.inputs.INDEX.block];
+        if (!idx || idx.opcode !== 'operator_add' || textOf(B, idx.inputs.NUM2) !== String(F.mask)) return;
+        const v = textOf(B, x.inputs.ITEM);
+        if (v === null) return;
+        v.split('|').filter(Boolean).forEach((nm) => {
+          const tg = nm === t.getName() ? { type: 'self' } : { type: 'sprite', name: nm };
+          if (!info.maskTargets.some((m) => m.type === tg.type && (m.name || '') === (tg.name || ''))) info.maskTargets.push(tg);
+        });
+      });
+      info.targets = (info.targets || []).concat(info.maskTargets.filter((m) => !(info.targets || []).some((h) => h.type === m.type && (h.name || '') === (m.name || ''))));
     }
     return info;
   }
@@ -218,12 +247,46 @@
   // ---------------------------------------------------------------
   // 物理ブロックを入れる・作り直す・消す
   // ---------------------------------------------------------------
-  function autoRadius(t) {
+  // 絵の大きさ（大きさ100%のときの はば・たかさ）と形（まる か しかく）を、絵のりんかくから決める
+  function autoSize(t) {
+    const out = { width: 40, height: 40, shape: 'box' };
+    const k = Math.max(0.01, (t.size || 100) / 100);
+    let pts = null;
+    try {
+      const r = t.renderer || (VM && VM.renderer);
+      const d = r && r._allDrawables && r._allDrawables[t.drawableID];
+      if (d) {
+        if (typeof d.needsConvexHullPoints === 'function' && d.needsConvexHullPoints()) d.setConvexHullPoints(r._getConvexHullPointsForDrawable(t.drawableID));
+        if (typeof d._getTransformedHullPoints === 'function') pts = d._getTransformedHullPoints();
+      }
+    } catch (e) { pts = null; }
+    if (pts && pts.length >= 3) {
+      // 向きの分だけもどして、大きさ100%にする
+      const a = ((t.rotationStyle === 'all around' ? t.direction - 90 : 0) * Math.PI) / 180;
+      const c = Math.cos(a), sn = Math.sin(a);
+      const loc = pts.map((p) => { const x = p[0] - t.x, y = p[1] - t.y; return [(x * c - y * sn) / k, (x * sn + y * c) / k]; });
+      const xs = loc.map((p) => p[0]), ys = loc.map((p) => p[1]);
+      const l = Math.min(...xs), rr = Math.max(...xs), bb = Math.min(...ys), tt = Math.max(...ys);
+      out.width = Math.max(4, Math.round(rr - l));
+      out.height = Math.max(4, Math.round(tt - bb));
+      // まるい：りんかくの面積が、まわりの四角の約 π/4（0.785）で、中心からのきょりがどこもほぼ同じ、はばとたかさもほぼ同じ
+      //  （四角はりんかくの点が4つの角だけなので、面積の割合で見分ける）
+      const cx = (l + rr) / 2, cy = (bb + tt) / 2;
+      let area = 0;
+      for (let i = 0; i < loc.length; i++) { const a = loc[i], b2 = loc[(i + 1) % loc.length]; area += a[0] * b2[1] - b2[0] * a[1]; }
+      const fill = Math.abs(area) / 2 / Math.max(1, (rr - l) * (tt - bb));
+      const rs = loc.map((p) => Math.hypot(p[0] - cx, p[1] - cy));
+      const mean = rs.reduce((x, y) => x + y, 0) / rs.length;
+      const sd = Math.sqrt(rs.reduce((x, y) => x + (y - mean) * (y - mean), 0) / rs.length);
+      const ratio = out.width / out.height;
+      if (loc.length >= 8 && fill > 0.7 && fill < 0.86 && mean > 0 && sd / mean < 0.08 && ratio > 0.85 && ratio < 1.18) out.shape = 'circle';
+      return out;
+    }
     try {
       const b = t.getBounds();
-      if (b) return Math.max(4, Math.round(((b.right - b.left) + (b.top - b.bottom)) / 4));
+      if (b) { out.width = Math.max(4, Math.round((b.right - b.left) / k)); out.height = Math.max(4, Math.round((b.top - b.bottom) / k)); }
     } catch (e) { /* noop */ }
-    return 20;
+    return out;
   }
 
   function defaultTargets(vm, t) {
@@ -322,12 +385,14 @@
     const names = new Set(sprites(vm).map((x) => x.getName()));
     const targets = (cfg.targets || []).filter((tg) => tg.type !== 'sprite' || (names.has(tg.name) && tg.name !== t.getName()))
       .map((tg) => (tg.type === 'sprite' ? { type: 'sprite', name: tg.name, physics: physNames.has(tg.name) } : { type: tg.type }));
-    const pos = Object.assign({}, info.pos);
+    const pos = Object.assign({}, info.pos, cfg.pos || {});
     // 古い定義ブロック（と、物理だけのクローンのスクリプト）を消す
     bulkDelete(t, info.defTops.concat(info.pureClone ? [info.pureClone] : []));
     const wantClone = !info.cloneRunners.length || !!info.pureClone;
+    // 物理スプライトの相手（か自分のクローン）がいるときは、押し合いのブロックを入れる
+    const interact = !!cfg.interact || targets.some((tg) => tg.type === 'self' || tg.physics);
     const opts = {
-      spriteName: t.getName(), targets, settings: cfg.settings, rotate: !!cfg.rotate, interact: !!cfg.interact,
+      spriteName: t.getName(), targets, settings: Object.assign({}, DEFAULTS, cfg.settings), rotate: !!cfg.rotate, interact,
       argIds: info.argIds
     };
     const only = Object.keys(Eng.P).concat(wantClone ? ['clone'] : [], cfg.withFlag ? ['flag'] : []);
@@ -384,6 +449,9 @@
       }
       cur = cur.next ? B[cur.next] : null;
     }
+    // 物理スプライトの相手の名前が、いまもあるか
+    const names = new Set(t.runtime.targets.filter((x) => x.isOriginal && !x.isStage).map((x) => x.getName()));
+    if ((readInfo(t).maskTargets || []).some((m) => m.type === 'sprite' && !names.has(m.name))) good = false;
     // 押し合いのリストに書く自分の名前（「とうろく」の中）
     const reg = readInfo(t).defs[P.register.code];
     if (reg) {
@@ -403,29 +471,47 @@
     if (d && d.next) walk(B, d.next, fn);
   }
 
-  // ほかの物理スプライトも、押し合いのあるなし・当たる相手の順番・名前に合わせて作り直す
-  function syncAll(vm) {
+  // ほかの物理スプライトも、押し合いのあるなし・当たる相手の分け方・名前に合わせて作り直す
+  //  renames：名前が変わったスプライト { 前の名前: いまの名前 }（相手の名前は文字で書いてあるので、自分で直す）
+  function syncAll(vm, renames) {
     const phys = physicsSprites(vm);
     const physNames = new Set(phys.map((x) => x.getName()));
     const infos = new Map(phys.map((x) => [x, readInfo(x)]));
+    const ren = renames || {};
+    const curOf = (x) => (infos.get(x).targets || []).map((tg) => {
+      if (tg.type !== 'sprite') return tg;
+      const nm = Object.prototype.hasOwnProperty.call(ren, tg.name) ? ren[tg.name] : tg.name;
+      return nm === x.getName() ? { type: 'self' } : (nm === tg.name ? tg : { type: 'sprite', name: nm });
+    });
+    const curs = new Map(phys.map((x) => [x, curOf(x)]));
     const interacts = (x) => {
-      const inf = infos.get(x);
-      const mine = (inf.targets || []).some((tg) => tg.type === 'self' || (tg.type === 'sprite' && physNames.has(tg.name) && tg.name !== x.getName()));
-      const others = phys.some((o) => o !== x && (infos.get(o).targets || []).some((tg) => tg.type === 'sprite' && tg.name === x.getName()));
+      const mine = curs.get(x).some((tg) => tg.type === 'self' || (tg.type === 'sprite' && physNames.has(tg.name)));
+      const others = phys.some((o) => o !== x && curs.get(o).some((tg) => tg.type === 'sprite' && tg.name === x.getName()));
       return mine || others;
     };
+    const names = new Set(sprites(vm).map((s) => s.getName()));
     phys.forEach((x) => {
       const inf = infos.get(x);
       const want = interacts(x);
-      const rank = (tg) => (tg.type === 'self' ? 3 : tg.type === 'edge' ? 1 : physNames.has(tg.name) ? 2 : 0);
-      const cur = inf.targets || [];
-      const sorted = cur.slice().sort((a, b) => rank(a) - rank(b));
-      const orderOk = cur.every((tg, i) => tg === sorted[i]);
-      const names = new Set(sprites(vm).map((s) => s.getName()));
+      const cur = curs.get(x);
+      const same = cur.every((tg, i) => tg === inf.targets[i]);
+      // 地面など（絵で調べる）に物理スプライトがいない、物理スプライトの相手（形で計算）に物理でないものがいない
+      const placeOk = (inf.hitTargets || []).every((tg) => tg.type === 'edge' || (tg.type === 'sprite' && !physNames.has(tg.name))) &&
+        (inf.maskTargets || []).every((tg) => tg.type === 'self' || physNames.has(tg.name));
       const goneOk = cur.every((tg) => tg.type !== 'sprite' || names.has(tg.name));
-      if (want === inf.interact && inf.rotateCode === !!inf.settings.rotate && orderOk && goneOk && namesOk(x)) return;
+      if (inf.legacy) { migrate(vm, x, inf, cur, [...physNames]); return; }
+      if (same && want === inf.interact && inf.rotateCode === !!inf.settings.rotate && placeOk && goneOk && namesOk(x)) return;
       install(vm, x, { settings: inf.settings, targets: cur, rotate: inf.settings.rotate, interact: want, physNames: [...physNames], withFlag: false });
     });
+  }
+
+  // 前の版（第1版）の物理ブロックを、新しい版に入れかえる。設定の数字と当たる相手はそのまま。形と大きさは絵から決める
+  function migrate(vm, t, inf, targets, physNames) {
+    try { vm.stopAll(); } catch (e) { /* noop */ }
+    const settings = Object.assign({}, inf.settings, autoSize(t));
+    const pos = inf.pos.flag ? { flag: inf.pos.flag } : {};
+    stopRunners(t);
+    install(vm, t, { settings, targets, rotate: settings.rotate, interact: false, physNames, withFlag: true, pos });
   }
 
   // 動かしているスクリプトから、物理のブロックだけを取りのぞく（子どもが足したブロックは残す）
@@ -556,9 +642,24 @@
       refreshWs(vm, t);
       return;
     }
+    if (key === 'shape') {
+      const circle = isCircle(value) || value === 'circle';
+      if (callId) setArg(vm, t, callId, sl.i, circle ? 'まる' : 'しかく');
+      setLive(vm, t, sl.v, circle ? 1 : 0);
+      return;
+    }
+    if ((key === 'width' || key === 'height') && !(value > 0)) value = 40;
     if (callId) setArg(vm, t, callId, sl.i, value);
     if (key === 'mass' && !(value > 0)) value = 1;
     setLive(vm, t, sl.v, value);
+  }
+  // 絵の大きさ・形に合わせる
+  function fitSize(vm, t) {
+    const a = autoSize(t);
+    applySetting(vm, t, 'width', a.width);
+    applySetting(vm, t, 'height', a.height);
+    applySetting(vm, t, 'shape', a.shape);
+    return a;
   }
 
   function applyTargets(vm, t, targets) {
@@ -573,7 +674,7 @@
   function enable(vm, t) {
     const info = readInfo(t);
     vm.stopAll();
-    const settings = Object.assign({}, DEFAULTS, { radius: autoRadius(t) });
+    const settings = Object.assign({}, DEFAULTS, autoSize(t));
     const targets = info.targets && info.targets.length ? info.targets : defaultTargets(vm, t);
     const physNames = physicsSprites(vm).map((x) => x.getName()).concat([t.getName()]);
     install(vm, t, { settings, targets, rotate: false, interact: false, physNames, withFlag: true });
@@ -589,6 +690,22 @@
     if (a && a.refresh) a.refresh(vm);
     else { try { vm.emitWorkspaceUpdate(); } catch (e) { /* noop */ } }
     if (vm.editingTarget === t) setTimeout(() => layout(vm, t), 60);
+    // 左のブロックの一覧（パレット）の「ブロック定義」も、作り直したブロックに合わせる
+    setTimeout(refreshPalette, 250);
+  }
+  //  （Scratch は、ブロックの画面を読みこみ直す「前」にパレットを作るので、そのままだと作り直した定義ブロックが出ない）
+  function refreshPalette() {
+    const ws = api() && api().findWorkspace();
+    if (!ws) return;
+    try {
+      // 新しい Scratch（Blockly 版の scratch-blocks）
+      const tb = typeof ws.getToolbox === 'function' ? ws.getToolbox() : null;
+      if (tb && typeof tb.forceRerender === 'function') { tb.forceRerender(); return; }
+      // これまでの Scratch
+      if (typeof ws.refreshToolboxSelection_ === 'function') { ws.refreshToolboxSelection_(); return; }
+      const t2 = ws.toolbox_;
+      if (t2 && typeof t2.refreshSelection === 'function') t2.refreshSelection();
+    } catch (e) { /* noop */ }
   }
 
   function rectOf(b) {
@@ -631,47 +748,6 @@
     } catch (e) { /* noop */ }
   }
 
-  // パレット（ブロックの一覧）に、物理の中で使うブロックと変数を出さない（拡張機能があるときだけ。なくても動きは同じ）
-  const PUBLIC_VARS = ['物理_速さx', '物理_速さy', '物理_地面', '物理_相手'];
-  function paletteCode(x) {
-    try {
-      if (x && typeof x.querySelector === 'function') {
-        const m = x.querySelector('mutation');
-        if (m && m.getAttribute('proccode')) return { proc: m.getAttribute('proccode') };
-        const f = x.querySelector('field[name="VARIABLE"], field[name="LIST"]');
-        if (f) return { v: f.textContent || '' };
-        return {};
-      }
-      if (x && typeof x === 'object') {
-        const es = x.extraState || x.mutation || {};
-        if (es.proccode) return { proc: es.proccode };
-        const f = x.fields && (x.fields.VARIABLE || x.fields.LIST);
-        if (f) return { v: (f.name || f.value || (typeof f === 'string' ? f : '')) };
-      }
-    } catch (e) { /* noop */ }
-    return {};
-  }
-  function hiddenInPalette(x) {
-    const c = paletteCode(x);
-    if (c.proc) return /^物理_/.test(c.proc);
-    if (c.v) return /^物理_/.test(c.v) && PUBLIC_VARS.indexOf(c.v) < 0;
-    return false;
-  }
-  function patchPalette() {
-    const ws = api() && api().findWorkspace();
-    if (!ws || ws.__baiPhysPalette || typeof ws.getToolboxCategoryCallback !== 'function' || typeof ws.registerToolboxCategoryCallback !== 'function') return;
-    ws.__baiPhysPalette = true;
-    ['PROCEDURE', 'VARIABLE'].forEach((key) => {
-      let orig = null;
-      try { orig = ws.getToolboxCategoryCallback(key); } catch (e) { orig = null; }
-      if (typeof orig !== 'function') return;
-      ws.registerToolboxCategoryCallback(key, function () {
-        const out = orig.apply(this, arguments);
-        try { return Array.isArray(out) ? out.filter((x) => !hiddenInPalette(x)) : out; } catch (e) { return out; }
-      });
-    });
-  }
-
   function showBlocks(vm, t) {
     const ws = api() && api().findWorkspace();
     const info = readInfo(t);
@@ -705,6 +781,7 @@
 .bai-phys-x{margin-left:auto;border:0;background:#f0f2f6;width:28px;height:28px;border-radius:50%;font-size:16px;cursor:pointer;color:#575e75}
 .bai-phys-sec{padding:9px 14px;border-top:1px solid #eef0f4}
 .bai-phys-line{display:flex;align-items:center;gap:8px}
+.bai-size{margin-top:6px}.bai-size .bai-phys-num{margin-left:0;width:58px}.bai-size span{font-size:12px}
 .bai-phys-line .bai-lab{font-weight:bold;color:#3d4152}
 .bai-phys-num{margin-left:auto;width:64px;border:1px solid #d9dde6;border-radius:8px;padding:3px 6px;text-align:right;font-weight:bold;font-size:13px;color:#3d4152}
 .bai-phys-range{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:3px;margin:12px 0 6px;background:linear-gradient(to right,#4c97ff var(--p,50%),#dfe3ea var(--p,50%));outline:none;cursor:pointer}
@@ -985,6 +1062,14 @@
       el('div', { class: 'bai-phys-line' }, [el('span', { class: 'bai-lab', text: '回転' })]), seg,
       el('div', { class: 'bai-phys-note', text: '「する」にすると、ボールはころがり、箱は角からたおれます。キャラクターは「しない」がおすすめ。' })
     ]));
+    const shapeSeg = el('div', { class: 'bai-phys-seg' }, [
+      el('button', { type: 'button', 'data-v': 'circle', text: 'まる', onclick: () => commit('shape', 'circle') }),
+      el('button', { type: 'button', 'data-v': 'box', text: 'しかく', onclick: () => commit('shape', 'box') })
+    ]);
+    pop.appendChild(el('div', { class: 'bai-phys-sec', 'data-key': 'shape' }, [
+      el('div', { class: 'bai-phys-line' }, [el('span', { class: 'bai-lab', text: '形' })]), shapeSeg,
+      el('div', { class: 'bai-phys-note', text: 'ほかの物理スプライトとぶつかるときの形です。まるは、回転「する」のときころがります。' })
+    ]));
     pop.appendChild(el('div', { class: 'bai-phys-sec', 'data-key': 'targets' }, [
       el('div', { class: 'bai-phys-line' }, [el('span', { class: 'bai-lab', text: '当たる相手' }), el('span', { class: 'bai-phys-note', style: 'margin:0 0 0 auto', text: 'えらばなかった相手はすりぬける' })]),
       el('div', { class: 'bai-phys-chips bai-tgs' }),
@@ -992,9 +1077,17 @@
     ]));
     const det = el('details', { class: 'bai-phys-sec' }, [el('summary', { text: 'くわしい設定' })]);
     det.appendChild(slider('air', '空気のていこう', 0, 0.2, 0.005, null, '大きくすると、ゆっくり落ちて、ゆっくり止まります。'));
-    const rsec = slider('radius', '半径（大きさ）', 2, 200, 1, null, 'ほかの物理スプライトとの押し合いに使います。');
-    rsec.querySelector('.bai-phys-chips').appendChild(el('button', { class: 'bai-phys-chip', type: 'button', text: '絵の大きさに合わせる', onclick: () => { if (popTarget) commit('radius', autoRadius(popTarget)); } }));
-    det.appendChild(rsec);
+    const sizeNum = (key) => {
+      const n = el('input', { class: 'bai-phys-num', type: 'number', step: '1', min: '2', max: '480', 'data-size': key });
+      n.addEventListener('change', () => { const v = Number(n.value); if (isFinite(v) && v > 0) commit(key, Math.max(2, Math.min(480, v))); });
+      return n;
+    };
+    det.appendChild(el('div', { class: 'bai-phys-sec', 'data-key': 'size' }, [
+      el('div', { class: 'bai-phys-line' }, [el('span', { class: 'bai-lab', text: '大きさ（はば・たかさ）' })]),
+      el('div', { class: 'bai-phys-line bai-size' }, [el('span', { text: 'はば' }), sizeNum('width'), el('span', { text: 'たかさ' }), sizeNum('height')]),
+      el('div', { class: 'bai-phys-chips' }, [el('button', { class: 'bai-phys-chip', type: 'button', text: '絵の大きさと形に合わせる', onclick: () => { if (popTarget) { try { fitSize(VM, popTarget); } catch (e) { /* noop */ } fillPop(); updateRow(); } } })]),
+      el('div', { class: 'bai-phys-note', text: '大きさ100%のときの大きさです。「大きさを〜%にする」で変えても、ついていきます。' })
+    ]));
     pop.appendChild(det);
     pop.appendChild(el('div', { class: 'bai-phys-foot' }, [
       el('button', { class: 'bai-phys-btn', type: 'button', text: 'ブロックを見る', onclick: () => { if (popTarget) showBlocks(VM, popTarget); } }),
@@ -1012,11 +1105,16 @@
     const info = readInfo(t);
     if (!info.enabled) { closePop(); return; }
     pop.querySelector('.bai-name').textContent = t.getName();
-    ['gravity', 'slip', 'bounce', 'mass', 'air', 'radius'].forEach((k) => {
+    ['gravity', 'slip', 'bounce', 'mass', 'air'].forEach((k) => {
       const sec = pop.querySelector('[data-key="' + k + '"]');
       if (sec && sec.__set) sec.__set(info.settings[k], info.literal[k]);
     });
-    pop.querySelectorAll('.bai-phys-seg button').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-v') === '1') === !!info.settings.rotate));
+    pop.querySelectorAll('[data-key="rotate"] .bai-phys-seg button').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-v') === '1') === !!info.settings.rotate));
+    pop.querySelectorAll('[data-key="shape"] .bai-phys-seg button').forEach((b) => { b.classList.toggle('on', b.getAttribute('data-v') === info.settings.shape); b.disabled = info.literal.shape === false; });
+    ['width', 'height'].forEach((k) => {
+      const n = pop.querySelector('[data-size="' + k + '"]');
+      if (n && document.activeElement !== n) { n.value = fmt(info.settings[k]); n.disabled = info.literal[k] === false; }
+    });
     // 当たる相手
     const box = pop.querySelector('.bai-tgs');
     box.textContent = '';
@@ -1075,33 +1173,34 @@
     // targetsUpdate は、スプライトが動くたびに（毎コマ）来るので、ここでは軽いことだけをする
     let lastEditing = null;
     let lastSig = '';
+    let lastNames = new Map();
     vm.on('targetsUpdate', () => {
       const t = editing();
       if (t !== lastEditing) {
         lastEditing = t;
-        try { patchPalette(); } catch (e) { /* noop */ }
         if (t && needsLayout.has(t.id)) setTimeout(() => layout(vm, t), 120);
         if (pop && popTarget !== t) { if (t && readInfo(t).enabled) openPop(t); else closePop(); }
         tick();
       }
       // スプライトがふえた・へった・名前が変わった
-      const sig = sprites(vm).map((x) => x.id + ':' + x.getName()).join('|');
+      const list = sprites(vm);
+      const sig = list.map((x) => x.id + ':' + x.getName()).join('|');
       if (sig !== lastSig) {
-        const first = !lastSig;
+        // 名前が変わったスプライト（同じスプライトで名前だけちがう）。id には「|」や「:」が入ることがあるので、文字にせずに覚えておく
+        const renames = {};
+        list.forEach((x) => { const old = lastNames.get(x.id); if (old !== undefined && old !== x.getName()) renames[old] = x.getName(); });
+        lastNames = new Map(list.map((x) => [x.id, x.getName()]));
         lastSig = sig;
         invalidate();
         tick();
-        if (first) return;
-        // 物理スプライトの名前が変わった・コピーした・消したときは、ブロックの中の名前や押し合いを直す
-        //  （作品を開いたときなど、直すところがなければ何もしない）
-        {
-          try {
-            touched.clear();
-            syncAll(vm);
-            const t2 = editing();
-            if (t2 && touched.has(t2.id)) refreshWs(vm, t2);
-          } catch (e) { /* noop */ }
-        }
+        // 物理スプライトの名前が変わった・コピーした・消したとき、前の版の物理ブロックがある作品を開いたときは、
+        //  ブロックの中の名前や押し合いを直す（直すところがなければ何もしない）
+        try {
+          touched.clear();
+          syncAll(vm, renames);
+          const t2 = editing();
+          if (t2 && touched.has(t2.id)) refreshWs(vm, t2);
+        } catch (e) { /* noop */ }
       }
     });
     // ブロックが変わったら（数字を直接変えたときなど）、表示を作り直す
@@ -1115,7 +1214,6 @@
       }, 250);
     });
     window.addEventListener('resize', () => placePop());
-    try { patchPalette(); } catch (e) { /* noop */ }
     document.addEventListener('mousedown', (ev) => {
       if (!pop) return;
       if (pop.contains(ev.target) || (ev.target.closest && ev.target.closest('.bai-phys-row,.bai-phys-mask'))) return;
@@ -1146,7 +1244,7 @@
   }
 
   // テスト用に中身を見せる
-  window.__baiPhysicsUIApi = { readInfo, install, enable, disable, applySetting, applyTargets, syncAll, usedByKid, stopRunners, autoRadius, summary, namesOk, hiddenInPalette, patchPalette, DEFAULTS, init, openPop, fillPop, updateRow, closePop };
+  window.__baiPhysicsUIApi = { readInfo, install, enable, disable, applySetting, applyTargets, syncAll, migrate, usedByKid, stopRunners, autoSize, fitSize, summary, namesOk, DEFAULTS, init, openPop, fillPop, updateRow, closePop };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

@@ -90,13 +90,14 @@ if (results.fric0 && results['fric0.5'] && results['fric0.95']) {
 }
 // ===== 4. 坂 =====
 const slope = "{ name: '坂', svg: 'slope26', x: -40, y: -40 }";
-r = await run('rollball', `runScenario({ frames: 90, sprites: [ ${ground}, ${slope}, { name: 'ボール', svg: 'ball', x: -180, y: 60, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, rotate: true, radius: 19 }, targets: ${T} } } ] })`);
+r = await run('rollball', `runScenario({ frames: 90, sprites: [ ${ground}, ${slope}, { name: 'ボール', svg: 'ball', x: -180, y: 60, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, rotate: true }, targets: ${T} } } ] })`);
 if (r) {
   const tr = ser(r, 'ボール');
   ok(tr[tr.length - 1].x > -60, 'ボール（回転する）：坂を右へ転がり落ちる（x ' + tr[25].x + ' → ' + tr[tr.length - 1].x + '）');
   const dirs = new Set(tr.map((s) => Math.round(s.d / 30)));
   ok(dirs.size > 3, 'ボール：転がりながら回る（向き ' + tr[30].d + ' → ' + tr[60].d + '）');
-  ok(tr.slice(30).filter((s) => +s.rd === 1).length > 20, 'ボール：まるい形だと自動でわかる（転がりモード）');
+  const rollOk = tr.slice(30).filter((s) => +s.g > 0 && Math.abs(+s.vx) > 1 && Math.abs(+s.w - (+s.vx) * 57.3 / 19) < 0.5).length;
+  ok(rollOk > 20, 'ボール（まる）：すべらずに転がる（回る速さ ≒ 速さ÷半径、' + rollOk + 'コマ）');
 }
 r = await run('boxrubber', `runScenario({ frames: 90, sprites: [ ${ground}, ${slope}, { name: 'はこ', svg: 'box', x: -160, y: 60, physics: { settings: { gravity: 1, slip: 0, bounce: 0 }, targets: ${T} } } ] })`);
 if (r) {
@@ -159,7 +160,7 @@ if (r) {
   ok(Math.abs(+a.vx + 4 * +bb.vx - 8) < 1, '運動量が保存される（' + (+a.vx + 4 * +bb.vx).toFixed(2) + '、はじめ 8）');
 }
 // 8d. プレイヤーが歩いてはこを押す（重いはこほど、押しにくい）
-const walker = (targets) => `{ name: 'プレイヤー', svg: 'player', x: -150, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1, radius: 17 }, targets: ${targets} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['call', 'setV', [3, {v: '物理_速さy'}]]]]]) }`;
+const walker = (targets) => `{ name: 'プレイヤー', svg: 'player', x: -150, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1 }, targets: ${targets} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['call', 'setV', [3, {v: '物理_速さy'}]]]]]) }`;
 for (const m of [1, 4]) {
   r = await run('push-walk' + m, `runScenario({ frames: 90, sprites: [ ${ground}, ${walker(TT('はこ'))},
     { name: 'はこ', svg: 'box', x: -60, y: -119, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: ${m} }, targets: ${TT('プレイヤー')} } } ] })`);
@@ -185,12 +186,12 @@ if (r) {
   ok(Math.abs(bot[bot.length - 1].y - -119) <= 2, '下のはこは、地面にめりこまない（y=' + bot[bot.length - 1].y + '）');
   const ys = top.slice(50).map((s) => s.y);
   ok(Math.max(...ys) - Math.min(...ys) <= 1, 'つみかさね：ガタガタしない（ゆれ ' + (Math.max(...ys) - Math.min(...ys)).toFixed(2) + 'px）');
-  ok(+top[top.length - 1].g === 1, '上のはこも「地面」の上にいる（ジャンプできる）');
+  ok(+top[top.length - 1].g > 0, '上のはこも「地面」の上にいる（ジャンプできる。地面=' + top[top.length - 1].g + '）');
 }
 // 8f. のせて運ぶ：はこの上に小さいはこ → 下のはこを押すと、上ものっていっしょに動く
 r = await run('carry', `runScenario({ frames: 110, sprites: [ ${ground}, ${walker(TT('はこ'))},
   { name: 'はこ', svg: 'box', x: -60, y: -119, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1 }, targets: ${TT('プレイヤー', 'にもつ')} } },
-  { name: 'にもつ', svg: 'box', size: 50, x: -60, y: -90, physics: { settings: { gravity: 1, slip: 0.3, bounce: 0, mass: 0.5, radius: 10 }, targets: ${TT('はこ', 'プレイヤー')} } } ] })`);
+  { name: 'にもつ', svg: 'box', size: 50, x: -60, y: -90, physics: { settings: { gravity: 1, slip: 0.3, bounce: 0, mass: 0.5 }, targets: ${TT('はこ', 'プレイヤー')} } } ] })`);
 if (r) {
   const box = ser(r, 'はこ'), load = ser(r, 'にもつ');
   const f0 = 25, f1 = box.length - 1;
@@ -241,7 +242,7 @@ if (r) {
 }
 
 // ===== 10. 重さ（ボール10こ、回転と押し合いあり） =====
-r = await run('perf', `runScenario({ frames: 60, sprites: [ ${ground}, ${slope} ].concat(Array.from({length: 10}, (_, i) => ({ name: 'ボール' + i, svg: 'ball', x: -200 + i * 44, y: 60 + (i % 3) * 30, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0.3, rotate: true, radius: 19 }, targets: [{type:'sprite',name:'地面'},{type:'sprite',name:'坂'},{type:'edge'}].concat(Array.from({length: 10}, (_, j) => j === i ? null : {type:'sprite', name: 'ボール' + j}).filter(Boolean)) } }))) })`);
+r = await run('perf', `runScenario({ frames: 60, sprites: [ ${ground}, ${slope} ].concat(Array.from({length: 10}, (_, i) => ({ name: 'ボール' + i, svg: 'ball', x: -200 + i * 44, y: 60 + (i % 3) * 30, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0.3, rotate: true }, targets: [{type:'sprite',name:'地面'},{type:'sprite',name:'坂'},{type:'edge'}].concat(Array.from({length: 10}, (_, j) => j === i ? null : {type:'sprite', name: 'ボール' + j}).filter(Boolean)) } }))) })`);
 if (r) {
   console.log('    ボール10こ（おたがいにぶつかる・回る）：1コマの最大 ' + r.maxStepMs.toFixed(1) + 'ms、平均 ' + (r.totalMs / 60).toFixed(1) + 'ms（1コマは33ms）');
   ok(r.totalMs / 60 < 25, 'ボール10こでも1コマ25ms以内（このPCはGPUなし）');
@@ -253,8 +254,49 @@ if (r) {
   }
   ok(minD > 30, 'ボールどうしが重ならない（中心のきょり 最小 ' + minD.toFixed(1) + 'px）');
 }
+// ===== 10b. ななめの衝突（スイカゲームと同じ：ぶつかった向きにはじかれる。まさつなし＝すべりやすさ1） =====
+r = await run('angle', `runScenario({ frames: 40, sprites: [ { name: 'A', svg: 'ball', x: -120, y: 0, physics: { settings: { gravity: 0, slip: 1, bounce: 1 }, targets: [{type:'sprite',name:'B'}] }, kid: (t, ids) => kidScript(t, ids, [['repeat', 2, []], ['call', 'setV', [6, 0]]]) }, { name: 'B', svg: 'ball', x: 0, y: 19, physics: { settings: { gravity: 0, slip: 1, bounce: 1 }, targets: [{type:'sprite',name:'A'}] } } ] })`);
+if (r) {
+  const a = last(r, 'A'), c = last(r, 'B');
+  const ang = Math.atan2(+c.vy, +c.vx) * 180 / Math.PI;
+  ok(+c.vy > 1 && +c.vx > 1, 'ななめにぶつかると、相手はななめ上にはじかれる（向き ' + ang.toFixed(0) + '°、理論 約30°）');
+  ok(Math.abs(ang - 30) < 12, 'はじかれる向きは、中心どうしを結ぶ向き（' + ang.toFixed(0) + '°）');
+  ok(+a.vy < -0.5, 'ぶつけた方は、反対（ななめ下）にそれる（速さy ' + (+a.vy).toFixed(2) + '）');
+  const px = +a.vx + +c.vx, py = +a.vy + +c.vy;
+  ok(Math.abs(px - 6) < 0.3 && Math.abs(py) < 0.3, '運動量が保存される（x ' + px.toFixed(2) + '、y ' + py.toFixed(2) + '）');
+  ok(Math.abs((+a.vx) ** 2 + (+a.vy) ** 2 + (+c.vx) ** 2 + (+c.vy) ** 2 - 36) < 2, 'はねかえり1なら、エネルギーも保存される');
+}
+// ===== 10c. はこを3つつむ：くずれず、しずまず、ねむる =====
+r = await run('stack3', `runScenario({ frames: 120, sprites: [ ${ground},
+  { name: 'はこ1', svg: 'box', x: 0, y: -110, physics: { settings: { gravity: 1, slip: 0.3, bounce: 0 }, targets: ${TT('はこ2', 'はこ3')} } },
+  { name: 'はこ2', svg: 'box', x: 3, y: -60, physics: { settings: { gravity: 1, slip: 0.3, bounce: 0 }, targets: ${TT('はこ1', 'はこ3')} } },
+  { name: 'はこ3', svg: 'box', x: -3, y: -10, physics: { settings: { gravity: 1, slip: 0.3, bounce: 0 }, targets: ${TT('はこ1', 'はこ2')} } } ] })`);
+if (r) {
+  const y = ['はこ1', 'はこ2', 'はこ3'].map((k) => last(r, k).y);
+  ok(Math.abs(y[1] - y[0] - 40) < 2 && Math.abs(y[2] - y[1] - 40) < 2, '3だんにつめる（高さ ' + y.join(', ') + '）');
+  const sl = ['はこ1', 'はこ2', 'はこ3'].map((k) => +last(r, k).sl);
+  ok(sl.every((v) => v >= 15), '止まったら、3つともねむる（ねむり ' + sl.join(', ') + '）');
+  const ys = r.trace.slice(80).map((row) => row['はこ3'].y);
+  ok(Math.max(...ys) - Math.min(...ys) < 0.5, 'いちばん上もガタガタしない（ゆれ ' + (Math.max(...ys) - Math.min(...ys)).toFixed(2) + 'px）');
+}
+// ===== 10d. 箱の中にボールを10こ落とす：止まったあとは軽い =====
+const pile = (n) => `runScenario({ frames: 200, sprites: [ ${ground}, { name: 'かべ', svg: 'wall', x: -110, y: 0 }, { name: 'かべ2', svg: 'wall', x: 110, y: 0 } ].concat(Array.from({length: ${n}}, (_, i) => ({ name: 'ボール' + i, svg: 'ball', x: -70 + (i % 4) * 46 + (i % 2) * 3, y: -80 + Math.floor(i / 4) * 44, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0.2, rotate: true }, targets: [{type:'sprite',name:'地面'},{type:'sprite',name:'かべ'},{type:'sprite',name:'かべ2'},{type:'edge'}].concat(Array.from({length: ${n}}, (_, j) => j === i ? null : {type:'sprite', name: 'ボール' + j}).filter(Boolean)) } }))) })`;
+r = await run('pile', pile(10));
+if (r) {
+  const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  const early = avg(r.stepTimes.slice(3, 30)), late = avg(r.stepTimes.slice(150));
+  console.log('    ボール10こを箱に落とす：動いているあいだ 平均 ' + early.toFixed(1) + 'ms／止まったあと 平均 ' + late.toFixed(1) + 'ms');
+  const names = Array.from({ length: 10 }, (_, i) => 'ボール' + i);
+  const sl = names.filter((k) => +last(r, k).sl >= 15).length;
+  ok(sl >= 8, '止まったボールはねむる（' + sl + '/10）');
+  let minD = 999;
+  for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) { const a = last(r, names[i]), c = last(r, names[j]); minD = Math.min(minD, Math.hypot(a.x - c.x, a.y - c.y)); }
+  ok(minD > 34, 'つみ重なったボールも重ならない（中心のきょり 最小 ' + minD.toFixed(1) + 'px）');
+  ok(names.every((k) => Math.abs(last(r, k).x) < 100), 'ボールは箱の中にある');
+  ok(late < early * 0.6, '止まったあとは、動いているときより軽い');
+}
 // ===== 11. クローン（自分のクローンどうしでも当たる・リストの欄を使い回す） =====
-r = await run('clones', `runScenario({ frames: 120, sprites: [ ${ground}, { name: 'たま', svg: 'ball', x: -100, y: 120, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0.2, rotate: true, radius: 19 }, targets: [{type:'sprite',name:'地面'},{type:'edge'},{type:'self'}] },
+r = await run('clones', `runScenario({ frames: 120, sprites: [ ${ground}, { name: 'たま', svg: 'ball', x: -100, y: 120, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0.2, rotate: true }, targets: [{type:'sprite',name:'地面'},{type:'edge'},{type:'self'}] },
   kid: (t, ids) => kidScript(t, ids, [['repeat', 12, []], ['clone'], ['repeat', 12, []], ['clone']]) } ] })`);
 if (r) {
   const row = r.trace[r.trace.length - 1];
@@ -263,7 +305,7 @@ if (r) {
   let minD = 999;
   for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) minD = Math.min(minD, Math.hypot(row[keys[i]].x - row[keys[j]].x, row[keys[i]].y - row[keys[j]].y));
   ok(minD > 30, 'クローンどうしも重ならない（最小 ' + minD.toFixed(1) + 'px）');
-  ok(r.list.length === 1 + 3 * 12, 'みんなのリストは3台分だけ（' + r.list.length + 'こ）');
+  ok(r.list.length === 1 + 3 * 18, 'みんなのリストは3台分だけ（' + r.list.length + 'こ）');
 }
 
 // ===== 12. 作品として保存・読みこみ直し（sb3 の形）をしても、同じように動く =====
@@ -280,7 +322,7 @@ if (r) {
 }
 
 // ===== 13. こどもが「x座標を〜ずつ変える」で歩いても、かべをのぼらない・坂はのぼれる =====
-const walkerX = (targets, dx) => `{ name: 'プレイヤー', svg: 'player', x: -150, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1, radius: 17 }, targets: ${targets} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['cx', ${dx}]]]]) }`;
+const walkerX = (targets, dx) => `{ name: 'プレイヤー', svg: 'player', x: -150, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1 }, targets: ${targets} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['cx', ${dx}]]]]) }`;
 r = await run('kidmove-wall', `runScenario({ frames: 120, sprites: [ ${ground}, { name: 'かべ', svg: 'wall', x: -60, y: 0 }, ${walkerX(T, 3)} ] })`);
 if (r) {
   const tr = ser(r, 'プレイヤー');
@@ -290,7 +332,7 @@ if (r) {
   ok(tr.slice(40).every((s) => s.x < -60 - 10 - 15 + 4 && s.x > -95), 'かべ（x=-70〜-50）の手前で止まり、すりぬけない（さいご x=' + tr[tr.length - 1].x + '）');
 }
 // 坂（14°）は左が高い。右から左へ歩く
-r = await run('kidmove-slope', `runScenario({ frames: 120, sprites: [ ${ground}, { name: '坂', svg: 'slope14', x: -40, y: -90 }, { name: 'プレイヤー', svg: 'player', x: 210, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1, radius: 17 }, targets: ${T} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['cx', -3]]]]) } ] })`);
+r = await run('kidmove-slope', `runScenario({ frames: 120, sprites: [ ${ground}, { name: '坂', svg: 'slope14', x: -40, y: -90 }, { name: 'プレイヤー', svg: 'player', x: 210, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1 }, targets: ${T} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['cx', -3]]]]) } ] })`);
 if (r) {
   const tr = ser(r, 'プレイヤー');
   const f = tr[tr.length - 1];

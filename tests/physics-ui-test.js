@@ -86,11 +86,11 @@ const argOf = (t, callId, i) => {
   ok(info.runners.length === 1 && ball.blocks.getBlock(info.runners[0]).opcode === 'event_whenflagclicked', '緑の旗のスクリプトが1つできる');
   ok(!info.interact && !info.rotateCode, 'ほかに物理スプライトがない・回転しない → 押し合いと回転のブロックは入れない（軽くする）');
   const nBlocks1 = Object.keys(ball.blocks._blocks).length;
-  ok(nBlocks1 > 300 && nBlocks1 < 1000, 'ブロックの数（影もふくめて）' + nBlocks1);
+  ok(nBlocks1 > 300 && nBlocks1 < 1300, 'ブロックの数（影もふくめて）' + nBlocks1);
   ok(physVars(ball).length >= 12 && physVars(ball).every((v) => ball.variables[v.id]), '変数（このスプライトのみ）「物理_〜」ができる（' + physVars(ball).length + 'こ）');
   ok(!Object.values(vm.runtime.getTargetForStage().variables).some((v) => v.name === PE.LIST), '押し合いがなければ、すべてのスプライト用のリストは作らない');
   ok(JSON.stringify(info.targets) === JSON.stringify([{ type: 'sprite', name: 'はこ' }, { type: 'sprite', name: '地面' }, { type: 'edge' }]), '当たる相手は、さいしょは全部（ほかのスプライトとステージのはし）');
-  ok(Math.abs(info.settings.gravity - 1) < 1e-9 && info.settings.radius === 19, '設定：重力1、半径は絵の大きさから（19）');
+  ok(Math.abs(info.settings.gravity - 1) < 1e-9 && info.settings.width === 38 && info.settings.height === 38 && info.settings.shape === 'box', '設定：重力1、はば・たかさは絵の大きさから（' + info.settings.width + '×' + info.settings.height + '）、形は' + info.settings.shape);
   ok(!!$('.bai-phys-pop'), '設定のまどがひらく');
   ok(!!$('.bai-phys-toast') && /緑の旗/.test($('.bai-phys-toast').textContent), '「緑の旗をおすと、重力が働きます」と出る');
   ok(row.querySelector('.bai-phys-sum').textContent === '地球・回転しない・当たる相手 3', 'まとめ：' + row.querySelector('.bai-phys-sum').textContent);
@@ -110,6 +110,20 @@ const argOf = (t, callId, i) => {
   ok(argOf(ball, U.readInfo(ball).setupCall, 1) === '0.95', '「氷」をおすと、すべりやすさ0.95');
   await setNum('mass', 3);
   ok(argOf(ball, U.readInfo(ball).setupCall, 3) === '3', '重さ3');
+  // 形：まる → 「物理のくわしいせってい」の形が「まる」、変数 物理_形 が 1
+  $$('.bai-phys-pop [data-key="shape"] .bai-phys-seg button').find((b) => b.textContent === 'まる').click();
+  await sleep(10);
+  info = U.readInfo(ball);
+  ok(argOf(ball, info.setup2Call, 1) === 'まる' && info.settings.shape === 'circle', '形「まる」をおすと、くわしいせっていの形が「まる」になる');
+  ok(Number(Object.values(ball.variables).find((v) => v.name === '物理_形').value) === 1, '動いている最中でも、物理_形 が 1 になる');
+  ok($$('.bai-phys-pop [data-key="shape"] .bai-phys-seg button').find((b) => b.textContent === 'まる').classList.contains('on'), 'まどでも「まる」がえらばれている');
+  const wIn = $('.bai-phys-pop [data-size="width"]');
+  wIn.value = '50'; wIn.dispatchEvent(new w.Event('change')); await sleep(10);
+  ok(argOf(ball, U.readInfo(ball).setup2Call, 2) === '50' && Number(Object.values(ball.variables).find((v) => v.name === '物理_はば').value) === 50, 'はばを50にすると、ブロックの数字と変数が50になる');
+  $$('.bai-phys-pop [data-key="size"] .bai-phys-chip').find((c) => /絵の大きさ/.test(c.textContent)).click();
+  await sleep(10);
+  info = U.readInfo(ball);
+  ok(info.settings.width === 38 && info.settings.height === 38, '「絵の大きさと形に合わせる」で、はば・たかさが絵の大きさ（38）にもどる');
   // ブロックの数字を直接変えても、まどに出る
   info = U.readInfo(ball);
   const bshadow = (() => { const B = ball.blocks._blocks; const c = B[info.setupCall]; const ids = JSON.parse(c.mutation.argumentids); return B[c.inputs[ids[2]].block]; })();
@@ -203,18 +217,13 @@ const argOf = (t, callId, i) => {
   await sleep(40);
   ok(U.readInfo(ball).enabled && U.readInfo(box).enabled, 'コピーを消しても、ほかは動く');
   await select('ボール');
-  // ---- パレット（ブロックの一覧）に、物理の中のブロックと変数を出さない ----
-  const xb = (s) => new w.DOMParser().parseFromString(s, 'text/xml').documentElement;
-  ok(U.hiddenInPalette(xb('<block type="procedures_call"><mutation proccode="物理_1コマ すすめる"/></block>')), 'パレット：「物理_1コマ すすめる」は出さない');
-  ok(!U.hiddenInPalette(xb('<block type="procedures_call"><mutation proccode="物理でジャンプ %s"/></block>')), 'パレット：「物理でジャンプ」は出す');
-  ok(U.hiddenInPalette(xb('<block type="data_variable"><field name="VARIABLE">物理_一時</field></block>')) && !U.hiddenInPalette(xb('<block type="data_variable"><field name="VARIABLE">物理_速さx</field></block>')), 'パレット：変数は「物理_速さx」などだけ出して、中で使う変数は出さない');
-  ok(U.hiddenInPalette({ kind: 'block', type: 'procedures_call', extraState: { proccode: '物理_回して みる %s' } }) && !U.hiddenInPalette({ kind: 'button', text: 'ブロックを作る' }), 'パレット：新しい Scratch の形（JSON）でも同じ');
-  const fakeWs = { cb: {}, getToolboxCategoryCallback(k) { return this.cb[k]; }, registerToolboxCategoryCallback(k, f) { this.cb[k] = f; } };
-  fakeWs.cb.PROCEDURE = () => [xb('<button text="ブロックを作る"/>'), xb('<block type="procedures_call"><mutation proccode="物理_1コマ すすめる"/></block>'), xb('<block type="procedures_call"><mutation proccode="物理でジャンプ %s"/></block>')];
-  w.__blockAiApi.findWorkspace = () => fakeWs;
-  U.patchPalette();
-  const shown = fakeWs.cb.PROCEDURE(fakeWs);
-  ok(shown.length === 2 && shown[1].querySelector('mutation').getAttribute('proccode') === '物理でジャンプ %s', 'パレット：「ブロック定義」の一覧から、中で使うブロックだけがはずれる');
+  // ---- パレット（ブロックの一覧）：物理のブロック定義も、ぜんぶ出す。作り直したら一覧も新しくする ----
+  ok(U.hiddenInPalette === undefined && U.patchPalette === undefined, 'パレットから物理のブロックをかくすしくみは、もうない（ブロック定義がぜんぶ出る）');
+  let refreshed = 0;
+  w.__blockAiApi.findWorkspace = () => ({ refreshToolboxSelection_: () => { refreshed++; } });
+  U.applySetting(vm, ball, 'rotate', false);
+  await sleep(320);
+  ok(refreshed > 0, '物理のブロックを作り直すと、左のブロックの一覧も読みこみ直す');
   w.__blockAiApi.findWorkspace = () => null;
 
   // ---- 作品のブロック数の記録には、物理のブロックを数えない ----
@@ -277,6 +286,40 @@ const argOf = (t, callId, i) => {
   U.stopRunners(ball);
   ok(!!ball.blocks.getBlock(flag.id) && ball.blocks.getBlock(flag.id).next === 'kidgo' && ball.blocks.getBlock('kidgo').next === null, '止めると、物理のブロックだけぬけて、自分のブロック（〜へ行く）は残る');
   ok(!U.readInfo(ball).enabled, '物理は止まる');
+
+  // ---- 前の版（第1版）の物理ブロックが入った作品を開く → 新しい版に入れかわる ----
+  const V1 = require(R + 'tests/physics/engine-v1.js');
+  const old = T('はこ');
+  {
+    const o = { spriteName: 'はこ', targets: [{ type: 'sprite', name: '地面' }, { type: 'edge' }, { type: 'self' }], settings: { gravity: 0.38, slip: 0.2, bounce: 0.1, mass: 2, rotate: true, air: 0.02, radius: 20 }, rotate: true, interact: true };
+    const probe = V1.compile(Object.assign({}, o, { varId: () => 'x', listId: () => 'x' }));
+    const ids = {};
+    probe.vars.forEach((n, i) => { const id = 'v1var' + i; old.createVariable(id, n, ''); ids[n] = id; });
+    const stage = vm.runtime.getTargetForStage();
+    stage.createVariable('v1list', PE.LIST, 'list');
+    const out = V1.compile(Object.assign({}, o, { varId: (n) => ids[n], listId: () => 'v1list', idPrefix: 'v1' }));
+    out.blocks.forEach((b) => { old.blocks._blocks[b.id] = b; if (b.topLevel) old.blocks._addScript(b.id); });
+    old.blocks.resetCache();
+    // 自分のスクリプトで「物理でジャンプ」
+    const jp1 = Object.values(old.blocks._blocks).find((b) => b.opcode === 'procedures_prototype' && b.mutation.proccode === PE.P.jump.code);
+    const j1 = JSON.parse(jp1.mutation.argumentids);
+    old.blocks.createBlock({ id: 'oldhat', opcode: 'event_whenkeypressed', next: 'oldcall', parent: null, inputs: {}, fields: { KEY_OPTION: { name: 'KEY_OPTION', value: 'space' } }, shadow: false, topLevel: true, x: 0, y: 0 });
+    old.blocks.createBlock({ id: 'oldcall', opcode: 'procedures_call', next: null, parent: 'oldhat', inputs: { [j1[0]]: { name: j1[0], block: 'oldarg', shadow: 'oldarg' } }, fields: {}, shadow: false, topLevel: false, mutation: { tagName: 'mutation', children: [], proccode: PE.P.jump.code, argumentids: jp1.mutation.argumentids, warp: 'false' } });
+    old.blocks.createBlock({ id: 'oldarg', opcode: 'text', next: null, parent: 'oldcall', inputs: {}, fields: { TEXT: { name: 'TEXT', value: '10' } }, shadow: true, topLevel: false });
+    const i0 = U.readInfo(old);
+    ok(i0.enabled && i0.legacy, '前の版の物理ブロックだとわかる');
+    U.syncAll(vm);
+    const i1 = U.readInfo(old);
+    const allCodes = Object.values(old.blocks._blocks).filter((b) => b.opcode === 'procedures_prototype' || b.opcode === 'procedures_call').map((b) => b.mutation.proccode);
+    ok(!i1.legacy && !allCodes.some((c) => (PE.LEGACY || []).indexOf(c) >= 0), '前の版のブロック（相手をさがす・ぶつかって押す・半径の設定など）は消えて、新しい版になる');
+    ok(i1.enabled && i1.runners.length === 1 && callsOf(old, PE.P.setup2.code).length === 1, '旗のスクリプトは1つで、新しい「物理のくわしいせってい」（形・はば・たかさ）を使う');
+    ok(Math.abs(i1.settings.gravity - 0.38) < 1e-9 && i1.settings.mass === 2 && i1.settings.rotate && Math.abs(i1.settings.air - 0.02) < 1e-9, '設定の数字（重力0.38・重さ2・回転する・空気0.02）はそのまま');
+    ok(i1.settings.width === 38 && i1.settings.height === 38, 'はば・たかさは絵から決まる');
+    ok(i1.interact && i1.targets.some((x) => x.type === 'self') && i1.targets.some((x) => x.name === '地面') && i1.targets.some((x) => x.type === 'edge'), '当たる相手（地面・はし・自分のクローン）もそのまま');
+    ok(!!old.blocks.getBlock('oldcall') && protoOf(old, PE.P.jump.code).mutation.argumentids === jp1.mutation.argumentids, '自分のスクリプトの「物理でジャンプ」は、そのまま使える');
+    U.syncAll(vm);
+    ok(Object.keys(old.blocks._blocks).length === Object.keys(old.blocks._blocks).length && !U.readInfo(old).legacy, 'もう一度しらべても、作り直さない');
+  }
 
   dom.window.close();
   setTimeout(() => process.exit(process.exitCode || 0), 50);

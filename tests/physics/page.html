@@ -62,6 +62,11 @@ async function runScenario(sc) {
     if (!s.physics) continue;
     const t = vm.runtime.getSpriteTargetByName(s.name);
     const flags = { rotate: !!s.physics.settings.rotate, interact: s.physics.interact ?? interacts(s) };
+    // 物理スプライトの相手には physics をつける（形で計算する相手）。大きさと形は絵から
+    const tg2 = s.physics.targets.map((tg) => (tg.type === 'sprite' ? Object.assign({}, tg, { physics: physNames.has(tg.name) }) : tg));
+    const [sw, sh] = SIZE[s.svg];
+    const settings = Object.assign({ width: s.svg === 'ball' ? 38 : sw, height: s.svg === 'ball' ? 38 : sh, shape: s.svg === 'ball' ? 'circle' : 'box' }, s.physics.settings);
+    s.physics = Object.assign({}, s.physics, { targets: tg2, settings });
     const probe = BaiPhysics.compile(Object.assign({ spriteName: s.name, targets: s.physics.targets, settings: s.physics.settings, varId: () => 'x', listId: () => 'physlist' }, flags));
     const ids = {};
     probe.vars.forEach((name, k) => { const id = s.name + '_v' + k; ids[name] = id; t.createVariable(id, name, ''); });
@@ -84,6 +89,8 @@ async function runScenario(sc) {
   const trace = [];
   const t0 = performance.now();
   let stepMs = 0;
+  let stepSum = 0;
+  const stepTimes = [];
   for (let f = 0; f < sc.frames; f++) {
     fakeNow += 1000 / 30;
     if (sc.input) sc.input(f, vm);
@@ -91,16 +98,18 @@ async function runScenario(sc) {
     vm.runtime._step();
 
     stepMs = Math.max(stepMs, performance.now() - a);
+    stepSum += performance.now() - a;
+    stepTimes.push(performance.now() - a);
     const row = { f };
     vm.runtime.targets.filter((t) => !t.isStage).forEach((t, k) => {
       const key = t.isOriginal ? t.getName() : t.getName() + '#' + k;
       const v = (n) => { const id = tInfo[t.getName()] && tInfo[t.getName()].ids[n]; const vv = id && t.variables[id]; return vv ? vv.value : undefined; };
-      row[key] = { x: +t.x.toFixed(2), y: +t.y.toFixed(2), d: +t.direction.toFixed(1), vx: v('物理_速さx'), vy: v('物理_速さy'), g: v('物理_地面'), hit: v('物理_相手'), w: v('物理_回転の速さ'), rd: v('物理_まるい'), bl: v('物理_のっている') };
+      row[key] = { x: +t.x.toFixed(2), y: +t.y.toFixed(2), d: +t.direction.toFixed(1), vx: v('物理_速さx'), vy: v('物理_速さy'), g: v('物理_地面'), hit: v('物理_相手'), w: v('物理_回転の速さ'), sl: v('物理_ねむり'), bl: v('物理_のっている'), pen: v('物理_めりこみ'), nx: v('物理_向きx'), ny: v('物理_向きy'), base: v('物理_わたしの欄'), hn: v('物理_相手'), wl: v('物理_かべ'), q: v('物理_一時3') };
     });
     trace.push(row);
     if (sc.capture && f % sc.capture === 0) { renderer.draw(); (window.__frames = window.__frames || []).push(document.getElementById('c').toDataURL('image/jpeg', 0.85)); }
   }
-  return { trace, totalMs: performance.now() - t0, maxStepMs: stepMs, blocks: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.count])), real: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.real])), list: (vm.runtime.getTargetForStage().lookupVariableById('physlist') || {}).value };
+  return { trace, totalMs: performance.now() - t0, stepSum, stepTimes, maxStepMs: stepMs, blocks: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.count])), real: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.real])), list: (vm.runtime.getTargetForStage().lookupVariableById('physlist') || {}).value };
 }
 
 // こどものスクリプト：旗のあと、待ってから速さを決める（物理で速さを決める x y）
