@@ -170,6 +170,12 @@ function kidScript(t, ids, body, hat) {
         b = { id: bid, opcode: 'motion_gotoxy', next: null, parent: pid, inputs: {}, fields: {}, shadow: false, topLevel: false };
         mk(b);
         ['X', 'Y'].forEach((k, i) => { const nid = id(); mk({ id: nid, opcode: 'math_number', next: null, parent: bid, inputs: {}, fields: { NUM: { name: 'NUM', value: String(st[1 + i]) } }, shadow: true, topLevel: false }); b.inputs[k] = { name: k, block: nid, shadow: nid }; });
+      } else if (st[0] === 'cx' || st[0] === 'cy') {
+        b = { id: bid, opcode: st[0] === 'cx' ? 'motion_changexby' : 'motion_changeyby', next: null, parent: pid, inputs: {}, fields: {}, shadow: false, topLevel: false };
+        mk(b);
+        const nid = id(); const k = st[0] === 'cx' ? 'DX' : 'DY';
+        mk({ id: nid, opcode: 'math_number', next: null, parent: bid, inputs: {}, fields: { NUM: { name: 'NUM', value: String(st[1]) } }, shadow: true, topLevel: false });
+        b.inputs[k] = { name: k, block: nid, shadow: nid };
       } else if (st[0] === 'clone') {
         b = { id: bid, opcode: 'control_create_clone_of', next: null, parent: pid, inputs: {}, fields: {}, shadow: false, topLevel: false };
         mk(b);

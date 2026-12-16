@@ -512,19 +512,24 @@
   // ---------------------------------------------------------------
   // 設定を変える
   // ---------------------------------------------------------------
-  function setArg(vm, t, callId, i, value) {
+  //  作品（VM）の数字をすぐ変え、ブロックの画面に出ていれば画面の数字も変える
+  //  （画面から VM へのお知らせは少しおくれて来るので、先に VM を変えておく。あとで同じ数字が来ても同じ）
+  //  このあとブロックの画面を読みこみ直すときは、画面は変えない（useWs = false）
+  function setArg(vm, t, callId, i, value, useWs) {
     const B = t.blocks._blocks;
     const call = B[callId];
     if (!call) return false;
     const a = argValue(B, call, i);
     if (!a.literal || !a.id) return false;
-    const ws = vm.editingTarget === t && api() ? api().findWorkspace() : null;
-    const wb = ws && ws.getBlockById(a.id);
-    if (wb && typeof wb.setFieldValue === 'function') {
-      try { wb.setFieldValue(String(value), a.field || 'TEXT'); return true; } catch (e) { /* noop */ }
-    }
     t.blocks.changeBlock({ id: a.id, element: 'field', name: a.field || 'TEXT', value: String(value) });
-    try { vm.runtime.emitProjectChanged(); } catch (e) { /* noop */ }
+    if (useWs !== false) {
+      const ws = vm.editingTarget === t && api() ? api().findWorkspace() : null;
+      const wb = ws && ws.getBlockById(a.id);
+      if (wb && typeof wb.setFieldValue === 'function') {
+        try { wb.setFieldValue(String(value), a.field || 'TEXT'); } catch (e) { /* noop */ }
+      }
+    }
+    changed(vm);
     return true;
   }
 
@@ -543,7 +548,7 @@
     if (!sl) return;
     const callId = sl.call === 'setup' ? info.setupCall : info.setup2Call;
     if (key === 'rotate') {
-      if (callId) setArg(vm, t, callId, sl.i, value ? 'する' : 'しない');
+      if (callId) setArg(vm, t, callId, sl.i, value ? 'する' : 'しない', false);
       const s = Object.assign({}, readInfo(t).settings, { rotate: !!value });
       vm.stopAll();
       install(vm, t, { settings: s, targets: info.targets || [], rotate: !!value, interact: info.interact, physNames: physicsSprites(vm).map((x) => x.getName()), withFlag: false });
@@ -611,13 +616,18 @@
       const x0 = mine.length ? right + 160 : 0;
       let y = mine.length ? top : 0;
       const order = layoutOrder();
-      engine.sort((a, b) => order.indexOf(keyOf[a]) - order.indexOf(keyOf[b])).forEach((id) => {
+      const sorted = engine.sort((a, b) => order.indexOf(keyOf[a]) - order.indexOf(keyOf[b]));
+      sorted.forEach((id) => {
         const blk = ws.getBlockById(id);
         if (!blk || typeof blk.moveBy !== 'function') return;
         const r = rectOf(blk);
         blk.moveBy(x0 - r.l, y - r.t);
         y += (r.b - r.t) + 48;
       });
+      // 自分のスクリプトがまだないときは、旗のスクリプト（設定の数字）が見えるようにする
+      if (!mine.length && sorted.length && typeof ws.centerOnBlock === 'function') {
+        try { ws.centerOnBlock(sorted[0]); } catch (e) { /* noop */ }
+      }
     } catch (e) { /* noop */ }
   }
 
@@ -686,7 +696,7 @@
 .bai-phys-gear:hover{background:#e9f1fc}
 .bai-phys-gear[disabled]{opacity:.35;cursor:default;background:#fff}
 .bai-phys-sum{margin-left:auto;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.bai-phys-badge{position:absolute;top:2px;right:2px;background:#4c97ff;color:#fff;font:bold 9px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;padding:2px 4px;border-radius:6px;pointer-events:none;z-index:2}
+.bai-phys-badge{position:absolute;top:3px;left:3px;background:#4c97ff;color:#fff;font:bold 9px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;padding:2px 4px;border-radius:6px;pointer-events:none;z-index:2}
 .bai-phys-pop{position:fixed;z-index:600;width:340px;max-height:calc(100vh - 16px);overflow:auto;background:#fff;border:2px solid #4c97ff;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:#575e75;font-size:13px}
 .bai-phys-pop *{box-sizing:border-box}
 .bai-phys-head{display:flex;align-items:center;gap:.5rem;padding:12px 14px 6px;position:sticky;top:0;background:#fff;z-index:1}

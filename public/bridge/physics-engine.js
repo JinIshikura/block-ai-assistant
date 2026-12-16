@@ -34,6 +34,7 @@
     search: { code: '物理_相手を さがす %s %s %s', args: ['名前', 'じく', '向き'] },
     bump: { code: '物理_ぶつかって 押す %s %s %s', args: ['名前', 'じく', '向き'] },
     unoverlap: { code: '物理_重なりを とく', args: [] },
+    unstick: { code: '物理_めりこみを なおす', args: [] },
     register: { code: '物理_とうろく する', args: [] },
     report: { code: '物理_ほうこく する', args: [] },
     reset: { code: '物理_リセット する', args: [] },
@@ -125,6 +126,8 @@
         change('VX', item(my('rx'))), change('VY', item(my('ry'))),
         lrep(my('rx'), N(0)), lrep(my('ry'), N(0))
       ], [call(P.register)])]),
+      // 自分のスクリプトで「x座標を〜ずつ変える」などで、かべや坂にめりこんでいたら、なおす
+      call(P.unstick),
       // 重力と空気のていこう
       change('VY', neg(V('G'))),
       IF(not(eq(V('AIR'), N(0))), [
@@ -270,6 +273,25 @@
       IF(lt(add(mul(V('TMP'), V('TMP')), mul(V('TMP2'), V('TMP2'))), mul(N(0.64), mul(add(V('R'), item(kb('r'))), add(V('R'), item(kb('r')))))), [
         IF(eq(V('TMP'), N(0)), [IF(lt(V('BASE'), V('KB')), [set('TMP', N(-1))], [set('TMP', N(1))])]),
         cx(mul(N(2), sign(V('TMP'))))
+      ])
+    ]);
+
+    // めりこみを なおす：かべ・坂・地面にめりこんでいたら（自分のスクリプトで動かしたときなど）、
+    //  5ピクセルまでは上へ（坂や段差をのぼる）、だめなら横の近いほうへ12ピクセルまで出す。物理スプライトとの重なりは「重なりを とく」にまかせる
+    def(P.unstick, [
+      call(P.hit),
+      IF(noHit(), [stopThis()]),
+      ...when(INT_ON, [call(P.search, [V('HIT'), N(1), N(0)]), IF(gt(V('PUSHED'), N(0)), [stopThis()])]),
+      set('TMP', N(0)),
+      until(or(noHit(), gt(V('TMP'), N(4))), [cy(N(1)), change('TMP', N(1)), call(P.hit)]),
+      IF(noHit(), [stopThis()]),
+      cy(neg(V('TMP'))),
+      set('TMP', N(0)),
+      until(or(noHit(), gt(V('TMP'), N(11))), [
+        change('TMP', N(1)),
+        cx(V('TMP')), call(P.hit),
+        IF(hitSomething(), [cx(mul(N(-2), V('TMP'))), call(P.hit)]),
+        IF(hitSomething(), [cx(V('TMP'))])
       ])
     ]);
 

@@ -279,6 +279,25 @@ if (r) {
   ok(mod90(tr[tr.length - 1].d) < 6 && Math.abs(tr[tr.length - 1].y - -119) < 4, '保存して読みこみ直しても、回転（たおれて平らになる）が同じように動く（向き ' + tr[tr.length - 1].d + '）');
 }
 
+// ===== 13. こどもが「x座標を〜ずつ変える」で歩いても、かべをのぼらない・坂はのぼれる =====
+const walkerX = (targets, dx) => `{ name: 'プレイヤー', svg: 'player', x: -150, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1, radius: 17 }, targets: ${targets} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['cx', ${dx}]]]]) }`;
+r = await run('kidmove-wall', `runScenario({ frames: 120, sprites: [ ${ground}, { name: 'かべ', svg: 'wall', x: -60, y: 0 }, ${walkerX(T, 3)} ] })`);
+if (r) {
+  const tr = ser(r, 'プレイヤー');
+  const maxY = Math.max(...tr.map((s) => s.y));
+  ok(maxY < -100, '「x座標を3ずつ変える」でかべに向かって歩いても、かべをのぼらない（いちばん高いy ' + maxY + '）');
+  // 物理より後に自分のスクリプトが3動かすので、コマの終わりには少し（3ピクセルまで）かべにかかって見えることがある
+  ok(tr.slice(40).every((s) => s.x < -60 - 10 - 15 + 4 && s.x > -95), 'かべ（x=-70〜-50）の手前で止まり、すりぬけない（さいご x=' + tr[tr.length - 1].x + '）');
+}
+// 坂（14°）は左が高い。右から左へ歩く
+r = await run('kidmove-slope', `runScenario({ frames: 120, sprites: [ ${ground}, { name: '坂', svg: 'slope14', x: -40, y: -90 }, { name: 'プレイヤー', svg: 'player', x: 210, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1, radius: 17 }, targets: ${T} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['cx', -3]]]]) } ] })`);
+if (r) {
+  const tr = ser(r, 'プレイヤー');
+  const f = tr[tr.length - 1];
+  ok(f.x < 0 && f.y > -100, '「x座標を-3ずつ変える」で、ゆるい坂（14°）をのぼれる（x=' + f.x + ' y=' + f.y + '）');
+  ok(tr.every((s, i) => i < 5 || s.y > -125), '坂の中にしずまない');
+}
+
 if (process.env.SAVE) fs.writeFileSync(process.env.SAVE, JSON.stringify(results, null, 1));
 console.log(fails ? '失敗 ' + fails : 'ぜんぶOK');
 await b.close();
