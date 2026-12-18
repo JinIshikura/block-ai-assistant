@@ -19,7 +19,7 @@
     // ようす
     VX: '物理_速さx', VY: '物理_速さy', W: '物理_回転の速さ', GROUND: '物理_地面', HIT_NAME: '物理_相手', ON: '物理_ON',
     SLEEP: '物理_ねむり', PREV: '物理_前', SLOPE: '物理_坂', BELOW: '物理_のっている',
-    X0: '物理_前x', SX: '物理_止まった場所x', SY: '物理_止まった場所y', WALL: '物理_かべ',
+    STUCK: '物理_はまっている', X0: '物理_前x', SX: '物理_止まった場所x', SY: '物理_止まった場所y', WALL: '物理_かべ',
     // 当たり判定（コスチュームごと）：ずらす量、いまの中心のずれ、ふつうの形（コスチュームの設定がないとき）、いまの絵
     OX: '物理_ずらすx', OY: '物理_ずらすy', EOX: '物理_中心x', EOY: '物理_中心y',
     DS: '物理_ふつうの形', DW: '物理_ふつうのはば', DH: '物理_ふつうのたかさ', CN: '物理_いまの絵',
@@ -339,11 +339,20 @@
 
     // めりこみを なおす：かべ・坂・地面にめりこんでいたら（自分のスクリプトで動かしたときなど）、
     //  5ピクセルまでは上へ（坂や段差をのぼる）、だめなら横の近いほうへ12ピクセルまで出す
+    //  それでも出られないとき（ステージの上や横のはしに、絵が大きくはみ出しているときなど）は、その相手を「はまっている」として、
+    //  出られるまで当たらないことにする（そのままだと、落ちるたびに押しもどされて、上へ上がっていってしまうため）
     def(P.unstick, [
+      set('TMP2', V('STUCK')),
+      set('STUCK', T('')),
       call(P.hit),
       IF(noHit(), [stopThis()]),
+      // 前のコマから同じ相手にはまったまま：さがし直さない（軽くするため）
+      IF(eq(V('HIT'), V('TMP2')), [set('STUCK', V('HIT')), stopThis()]),
       set('TMP', N(0)),
-      until(or(noHit(), gt(V('TMP'), N(4))), [cy(N(1)), change('TMP', N(1)), call(P.hit)]),
+      // ステージの下のはしは、もう少し上まで出してみる
+      set('Q', N(4)),
+      IF(eq(V('HIT'), T('はし')), [set('Q', N(30))]),
+      until(or(noHit(), gt(V('TMP'), V('Q'))), [cy(N(1)), change('TMP', N(1)), call(P.hit)]),
       IF(noHit(), [stopThis()]),
       cy(neg(V('TMP'))),
       set('TMP', N(0)),
@@ -352,7 +361,8 @@
         cx(V('TMP')), call(P.hit),
         IF(hitSomething(), [cx(mul(N(-2), V('TMP'))), call(P.hit), ...when(INT_ON, [set('WALL', N(3))])], [...when(INT_ON, [set('WALL', N(-3))])]),
         IF(hitSomething(), [cx(V('TMP')), ...when(INT_ON, [set('WALL', N(0))])])
-      ])
+      ]),
+      IF(hitSomething(), [set('STUCK', V('HIT'))])
     ]);
 
     // ねむって いる：動かされた・足もとがなくなった・何かがめりこんだ・のっている相手が起きた、なら起きる
@@ -379,7 +389,8 @@
       let cond, label;
       if (tg.type === 'edge') { cond = touching('_edge_'); label = 'はし'; }
       else { cond = touching(tg.name); label = tg.name; }
-      hitBody.push(IF(cond, [set('HIT', T(label)), stopThis()]));
+      // はまっている相手（出られなかった相手）は、出られるまで当たらない
+      hitBody.push(IF(and(cond, not(eq(V('STUCK'), T(label)))), [set('HIT', T(label)), stopThis()]));
     });
     def(P.hit, hitBody);
 

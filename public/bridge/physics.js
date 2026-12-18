@@ -101,6 +101,11 @@
   }
 
   // スプライトの物理のようす
+  // 「当たりを しらべる」の中の条件：「〜にふれた」か「〜にふれた かつ はまっていない」
+  function touchCond(B, cond) {
+    if (cond && cond.opcode === 'operator_and') return B[cond.inputs.OPERAND1 && cond.inputs.OPERAND1.block] || null;
+    return cond || null;
+  }
   function readInfo(t) {
     const B = t.blocks._blocks;
     const P = E().P;
@@ -197,7 +202,7 @@
       let guard = 0;
       while (cur && guard++ < 200) {
         if (cur.opcode === 'control_if') {
-          const cond = B[cur.inputs && cur.inputs.CONDITION && cur.inputs.CONDITION.block];
+          const cond = touchCond(B, B[cur.inputs && cur.inputs.CONDITION && cur.inputs.CONDITION.block]);
           if (cond && cond.opcode === 'sensing_touchingobject') {
             const m = B[cond.inputs.TOUCHINGOBJECTMENU && cond.inputs.TOUCHINGOBJECTMENU.block];
             if (m && m.opcode === 'operator_join') list.push({ type: 'self' });
@@ -469,7 +474,7 @@
     let guard = 0;
     while (cur && guard++ < 200) {
       if (cur.opcode === 'control_if') {
-        const cond = B[cur.inputs.CONDITION && cur.inputs.CONDITION.block];
+        const cond = touchCond(B, B[cur.inputs.CONDITION && cur.inputs.CONDITION.block]);
         const setb = B[cur.inputs.SUBSTACK && cur.inputs.SUBSTACK.block];
         const label = setb && setb.opcode === 'data_setvariableto' ? textOf(B, setb.inputs.VALUE) : null;
         if (cond && cond.opcode === 'sensing_touchingobject') {

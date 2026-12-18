@@ -275,6 +275,14 @@ if (r) {
   ok(Math.abs(bB.y - -80) < 2.5, 'ずらした当たり判定の上にのる（絵のないところでも。y=' + bB.y + '、理論 -80）');
   ok(Math.abs(bA.x) < 3, '下のはこは動かない（x=' + bA.x + '）');
 }
+// ===== 10b3. ステージの上や横のはしに、はみ出して置いても、上に上がっていかない =====
+for (const [nm, x, y] of [['edge-top', 0, 170], ['edge-left', -235, 50], ['edge-corner', 232, 170]]) {
+  r = await run(nm, `runScenario({ frames: 90, sprites: [ ${ground}, { name: 'はこ', svg: 'box', x: ${x}, y: ${y}, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0 }, targets: [{type:'sprite',name:'地面'},{type:'edge'}] } } ] })`);
+  if (r) {
+    const ys = r.trace.map((row) => row['はこ'].y);
+    ok(Math.max(...ys) <= y + 1 && Math.abs(ys[ys.length - 1] - -120) < 2, nm + '：はしにはみ出して置いても、上がらずに地面まで落ちる（いちばん上 ' + Math.max(...ys) + '、さいご ' + ys[ys.length - 1] + '）');
+  }
+}
 // ===== 10c. はこを3つつむ：くずれず、しずまず、ねむる =====
 r = await run('stack3', `runScenario({ frames: 120, sprites: [ ${ground},
   { name: 'はこ1', svg: 'box', x: 0, y: -110, physics: { settings: { gravity: 1, slip: 0.3, bounce: 0 }, targets: ${TT('はこ2', 'はこ3')} } },
