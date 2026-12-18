@@ -11,7 +11,9 @@ const files = {
   '/lib/scratch-render.js': NM + '/scratch-render/dist/web/scratch-render.js',
   '/lib/scratch-storage.js': NM + '/scratch-storage/dist/web/scratch-storage.js',
   '/physics-engine.js': process.env.ENGINE || (R + 'public/bridge/physics-engine.js'),
-  '/page.html': D + '/page.html'
+  '/page.html': D + '/page.html',
+  '/turbo.js': R + 'public/bridge/turbo.js',
+  '/perf.js': R + 'public/bridge/perf.js'
 };
 const SV = JSON.parse(fs.readFileSync(D + '/svgs.json', 'utf8'));
 const WANT = process.argv.slice(2);
@@ -31,7 +33,8 @@ await p.route('http://t.local/**', async (r) => {
   }
   return r.fulfill({ status: 404, body: 'nf' });
 });
-await p.goto('http://t.local/page.html');
+const qs = [process.env.TURBO ? 'turbo=' + process.env.TURBO : '', process.env.TOUCH ? 'touch=1' : ''].filter(Boolean).join('&');
+await p.goto('http://t.local/page.html' + (qs ? '?' + qs : ''));
 await p.waitForFunction(() => window.ready);
 
 const results = {};

@@ -4,6 +4,8 @@
 <script src="/lib/scratch-render.js"></script>
 <script src="/lib/scratch-vm.js"></script>
 <script src="/physics-engine.js"></script>
+<script>if (/turbo=/.test(location.search)) document.write('<script src="/turbo.js"><\/script>');
+if (/touch=1/.test(location.search)) { window.__baiPerfNoBoot = true; document.write('<script src="/perf.js"><\/script>'); }</script>
 <script>
 // にせの時計（1コマ = 1/30秒ずつ進める）
 const RealDate = Date;
@@ -30,6 +32,10 @@ async function makeVM() {
   vm.attachRenderer(renderer);
   renderer.setBackgroundColor(1, 1, 1);
   vm.runtime.currentStepTime = 1000 / 30;
+  // 高速モード（コンパイル）のテスト用：page.html?turbo=warp（または all）
+  if (window.BaiTurbo) window.__turbo = window.BaiTurbo.install(vm, { mode: (/turbo=(\w+)/.exec(location.search) || [])[1] === 'all' ? 'all' : 'warp' });
+  // 「〜に触れた」を速く調べる（perf.js）のテスト用：page.html?touch=1
+  if (window.__baiPerfLib) window.__baiPerfLib.installFastTouching(renderer, window.__touchState = { settings: { fastTouching: true } });
 }
 
 // scenario: { sprites:[{name, svg, x, y, dir, physics:{settings, targets}, script:[kid blocks spec]}], frames }
@@ -109,7 +115,7 @@ async function runScenario(sc) {
     trace.push(row);
     if (sc.capture && f % sc.capture === 0) { renderer.draw(); (window.__frames = window.__frames || []).push(document.getElementById('c').toDataURL('image/jpeg', 0.85)); }
   }
-  return { trace, totalMs: performance.now() - t0, stepSum, stepTimes, maxStepMs: stepMs, blocks: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.count])), real: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.real])), list: (vm.runtime.getTargetForStage().lookupVariableById('physlist') || {}).value };
+  return { turbo: window.__turbo ? window.__turbo.stats() : null, trace, totalMs: performance.now() - t0, stepSum, stepTimes, maxStepMs: stepMs, blocks: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.count])), real: Object.fromEntries(Object.entries(tInfo).map(([k, v]) => [k, v.real])), list: (vm.runtime.getTargetForStage().lookupVariableById('physlist') || {}).value };
 }
 
 // こどものスクリプト：旗のあと、待ってから速さを決める（物理で速さを決める x y）
