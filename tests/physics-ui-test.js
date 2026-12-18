@@ -110,20 +110,33 @@ const argOf = (t, callId, i) => {
   ok(argOf(ball, U.readInfo(ball).setupCall, 1) === '0.95', '「氷」をおすと、すべりやすさ0.95');
   await setNum('mass', 3);
   ok(argOf(ball, U.readInfo(ball).setupCall, 3) === '3', '重さ3');
-  // 形：まる → 「物理のくわしいせってい」の形が「まる」、変数 物理_形 が 1
+  // 当たり判定の形（いまのコスチューム）：まる → 「物理_絵の形を えらぶ」に、このコスチュームの形が入る
+  const cname = U.curCostumeName(ball);
+  ok(!!U.readInfo(ball).settings.costumes[cname], 'チェックを入れると、いまのコスチュームの当たり判定ができる（' + JSON.stringify(U.readInfo(ball).settings.costumes[cname]) + '）');
   $$('.bai-phys-pop [data-key="shape"] .bai-phys-seg button').find((b) => b.textContent === 'まる').click();
   await sleep(10);
   info = U.readInfo(ball);
-  ok(argOf(ball, info.setup2Call, 1) === 'まる' && info.settings.shape === 'circle', '形「まる」をおすと、くわしいせっていの形が「まる」になる');
-  ok(Number(Object.values(ball.variables).find((v) => v.name === '物理_形').value) === 1, '動いている最中でも、物理_形 が 1 になる');
+  ok(info.settings.costumes[cname].shape === 'circle', '形「まる」をおすと、このコスチュームの当たり判定が「まる」になる');
+  ok(String(Object.values(ball.variables).find((v) => v.name === '物理_いまの絵').value) === '', '動いている最中でも、次のコマで絵の形を読み直す（物理_いまの絵 を空にする）');
   ok($$('.bai-phys-pop [data-key="shape"] .bai-phys-seg button').find((b) => b.textContent === 'まる').classList.contains('on'), 'まどでも「まる」がえらばれている');
-  const wIn = $('.bai-phys-pop [data-size="width"]');
-  wIn.value = '50'; wIn.dispatchEvent(new w.Event('change')); await sleep(10);
-  ok(argOf(ball, U.readInfo(ball).setup2Call, 2) === '50' && Number(Object.values(ball.variables).find((v) => v.name === '物理_はば').value) === 50, 'はばを50にすると、ブロックの数字と変数が50になる');
-  $$('.bai-phys-pop [data-key="size"] .bai-phys-chip').find((c) => /絵の大きさ/.test(c.textContent)).click();
-  await sleep(10);
+  // 数字で直す（はば・たかさ・ずらす）
+  U.setCostumeBox(vm, ball, cname, { shape: 'box', width: 50, height: 30, ox: 5, oy: -3 });
   info = U.readInfo(ball);
-  ok(info.settings.width === 38 && info.settings.height === 38, '「絵の大きさと形に合わせる」で、はば・たかさが絵の大きさ（38）にもどる');
+  ok(JSON.stringify(info.settings.costumes[cname]) === JSON.stringify({ shape: 'box', width: 50, height: 30, ox: 5, oy: -3 }), '当たり判定の数字が、ブロック（物理_絵の形を えらぶ）に入って、読みもどせる');
+  ok(U.boxOf(info.settings, 'ないコスチューム').ox === 0 && U.boxOf(info.settings, 'ないコスチューム').width === info.settings.width, '設定のないコスチュームは、ふつうの当たり判定');
+  ok(Math.abs(U.centerOffset({ size: 200, direction: -90 }, { ox: 5, oy: -3 }, false)[0] - -10) < 1e-9, '左を向くと、ずらす x が反対になる（大きさ200%で2倍）');
+  // コスチュームの名前を変えても、当たり判定はついていく
+  vm.renameCostume(0, 'あたらしい名前');
+  await sleep(20);
+  info = U.readInfo(ball);
+  ok(!!info.settings.costumes['あたらしい名前'] && !info.settings.costumes[cname] && info.settings.costumes['あたらしい名前'].width === 50, 'コスチュームの名前を変えると、当たり判定の名前も変わる');
+  // この当たり判定をすべての絵に使う → ふつうの当たり判定（くわしいせってい）も同じに
+  U.setAllCostumes(vm, ball, { shape: 'circle', width: 38, height: 38, ox: 0, oy: 0 });
+  info = U.readInfo(ball);
+  ok(argOf(ball, info.setup2Call, 1) === 'まる' && argOf(ball, info.setup2Call, 2) === '38' && info.settings.costumes['あたらしい名前'].shape === 'circle', '「すべての絵に使う」で、くわしいせっていの形・はばも同じになる');
+  U.setShowHitbox(true);
+  ok(U.isShowingHitbox() && w.localStorage.getItem('bai-phys-hitbox') === '1', 'ステージの当たり判定の表示をオンにすると、ブラウザに覚える');
+  U.setShowHitbox(false);
   // ブロックの数字を直接変えても、まどに出る
   info = U.readInfo(ball);
   const bshadow = (() => { const B = ball.blocks._blocks; const c = B[info.setupCall]; const ids = JSON.parse(c.mutation.argumentids); return B[c.inputs[ids[2]].block]; })();
@@ -319,6 +332,13 @@ const argOf = (t, callId, i) => {
     ok(!!old.blocks.getBlock('oldcall') && protoOf(old, PE.P.jump.code).mutation.argumentids === jp1.mutation.argumentids, '自分のスクリプトの「物理でジャンプ」は、そのまま使える');
     U.syncAll(vm);
     ok(Object.keys(old.blocks._blocks).length === Object.keys(old.blocks._blocks).length && !U.readInfo(old).legacy, 'もう一度しらべても、作り直さない');
+    // 第2版（コスチュームごとの当たり判定のブロックがない）→ 開いたときに足す
+    const pk = U.readInfo(old).defs[PE.P.pick.code];
+    old.blocks.deleteBlock(pk);
+    ok(!U.readInfo(old).hasPick, '（第2版のように「物理_絵の形を えらぶ」がない）');
+    U.syncAll(vm);
+    const i2 = U.readInfo(old);
+    ok(i2.hasPick && i2.enabled && Math.abs(i2.settings.gravity - 0.38) < 1e-9, '第2版の作品は、設定はそのままで「物理_絵の形を えらぶ」が足される');
   }
 
   dom.window.close();

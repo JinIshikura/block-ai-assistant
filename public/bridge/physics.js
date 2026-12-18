@@ -33,9 +33,9 @@
     mass: { call: 'setup', i: 3, v: 'MASS' },
     rotate: { call: 'setup', i: 4, v: 'ROT' },
     air: { call: 'setup2', i: 0, v: 'AIR' },
-    shape: { call: 'setup2', i: 1, v: 'SHAPE' },
-    width: { call: 'setup2', i: 2, v: 'BW' },
-    height: { call: 'setup2', i: 3, v: 'BH' }
+    shape: { call: 'setup2', i: 1, v: 'DS' },
+    width: { call: 'setup2', i: 2, v: 'DW' },
+    height: { call: 'setup2', i: 3, v: 'DH' }
   };
   const isCircle = (v) => /^(まる|1|circle|true)$/.test(String(v).trim());
 
@@ -159,6 +159,35 @@
       else if (k === 'shape') s.shape = isCircle(a.value) ? 'circle' : 'box';
       else if (String(a.value).trim() !== '' && isFinite(Number(a.value))) s[k] = Number(a.value);
     });
+    // コスチュームごとの当たり判定（「物理_絵の形を えらぶ」の中の「もし コスチュームの名前 = ○○ なら」）
+    s.costumes = {};
+    const pickId = info.defs[P.pick.code];
+    info.hasPick = !!pickId;
+    if (pickId) {
+      const VN = E().VARS;
+      const keyOf = {};
+      keyOf[VN.SHAPE] = 'shape'; keyOf[VN.BW] = 'width'; keyOf[VN.BH] = 'height'; keyOf[VN.OX] = 'ox'; keyOf[VN.OY] = 'oy';
+      let cur = B[B[pickId].next];
+      let guard = 0;
+      while (cur && guard++ < 2000) {
+        const cond = cur.opcode === 'control_if' ? B[cur.inputs.CONDITION && cur.inputs.CONDITION.block] : null;
+        const name = cond && cond.opcode === 'operator_equals' ? textOf(B, cond.inputs.OPERAND2) : null;
+        if (name !== null) {
+          const box = { shape: 'box', width: s.width, height: s.height, ox: 0, oy: 0 };
+          let x = B[cur.inputs.SUBSTACK && cur.inputs.SUBSTACK.block];
+          let g2 = 0;
+          while (x && g2++ < 50) {
+            const k = x.opcode === 'data_setvariableto' && x.fields.VARIABLE ? keyOf[x.fields.VARIABLE.value] : null;
+            const v = k ? textOf(B, x.inputs.VALUE) : null;
+            if (k === 'shape') box.shape = Number(v) === 1 ? 'circle' : 'box';
+            else if (k && v !== null && String(v).trim() !== '' && isFinite(Number(v))) box[k] = Number(v);
+            x = x.next ? B[x.next] : null;
+          }
+          s.costumes[name] = box;
+        }
+        cur = cur.next ? B[cur.next] : null;
+      }
+    }
     info.settings = s;
     // 当たる相手（「当たりを しらべる」の中の「〜にふれた」）
     const hitId = info.defs[P.hit.code];
@@ -210,7 +239,8 @@
 
   // 画面の更新用に、物理のようすを覚えておく（ブロックが変わったら作り直す）
   let cache = null;
-  function invalidate() { cache = null; }
+  const hitCache = new Map(); // ステージに当たり判定を出すための、スプライトごとの当たり判定
+  function invalidate() { cache = null; hitCache.clear(); }
   function state() {
     if (cache || !VM) return cache || { info: new Map(), phys: new Set() };
     const info = new Map();
@@ -249,7 +279,7 @@
   // ---------------------------------------------------------------
   // 絵の大きさ（大きさ100%のときの はば・たかさ）と形（まる か しかく）を、絵のりんかくから決める
   function autoSize(t) {
-    const out = { width: 40, height: 40, shape: 'box' };
+    const out = { width: 40, height: 40, shape: 'box', ox: 0, oy: 0 };
     const k = Math.max(0.01, (t.size || 100) / 100);
     let pts = null;
     try {
@@ -264,7 +294,8 @@
       // 向きの分だけもどして、大きさ100%にする
       const a = ((t.rotationStyle === 'all around' ? t.direction - 90 : 0) * Math.PI) / 180;
       const c = Math.cos(a), sn = Math.sin(a);
-      const loc = pts.map((p) => { const x = p[0] - t.x, y = p[1] - t.y; return [(x * c - y * sn) / k, (x * sn + y * c) / k]; });
+      const flip = t.rotationStyle === 'left-right' && t.direction < 0 ? -1 : 1;
+      const loc = pts.map((p) => { const x = p[0] - t.x, y = p[1] - t.y; return [flip * (x * c - y * sn) / k, (x * sn + y * c) / k]; });
       const xs = loc.map((p) => p[0]), ys = loc.map((p) => p[1]);
       const l = Math.min(...xs), rr = Math.max(...xs), bb = Math.min(...ys), tt = Math.max(...ys);
       out.width = Math.max(4, Math.round(rr - l));
@@ -272,6 +303,8 @@
       // まるい：りんかくの面積が、まわりの四角の約 π/4（0.785）で、中心からのきょりがどこもほぼ同じ、はばとたかさもほぼ同じ
       //  （四角はりんかくの点が4つの角だけなので、面積の割合で見分ける）
       const cx = (l + rr) / 2, cy = (bb + tt) / 2;
+      out.ox = Math.round(cx);
+      out.oy = Math.round(cy);
       let area = 0;
       for (let i = 0; i < loc.length; i++) { const a = loc[i], b2 = loc[(i + 1) % loc.length]; area += a[0] * b2[1] - b2[0] * a[1]; }
       const fill = Math.abs(area) / 2 / Math.max(1, (rr - l) * (tt - bb));
@@ -500,7 +533,7 @@
         (inf.maskTargets || []).every((tg) => tg.type === 'self' || physNames.has(tg.name));
       const goneOk = cur.every((tg) => tg.type !== 'sprite' || names.has(tg.name));
       if (inf.legacy) { migrate(vm, x, inf, cur, [...physNames]); return; }
-      if (same && want === inf.interact && inf.rotateCode === !!inf.settings.rotate && placeOk && goneOk && namesOk(x)) return;
+      if (same && inf.hasPick && want === inf.interact && inf.rotateCode === !!inf.settings.rotate && placeOk && goneOk && namesOk(x)) return;
       install(vm, x, { settings: inf.settings, targets: cur, rotate: inf.settings.rotate, interact: want, physNames: [...physNames], withFlag: false });
     });
   }
@@ -662,6 +695,126 @@
     return a;
   }
 
+  // ---------------------------------------------------------------
+  // 当たり判定（コスチュームごと）
+  //  box: { shape: 'circle'|'box', width, height, ox, oy }（大きさ100%のとき。ox/oy は絵の中心からのずれ、上がプラス）
+  // ---------------------------------------------------------------
+  function curCostumeName(t) {
+    const c = t.getCostumes()[t.currentCostume];
+    return c ? c.name : '';
+  }
+  function normBox(b) {
+    const r = (v, d) => (isFinite(Number(v)) ? Math.round(Number(v)) : d);
+    const out = { shape: b.shape === 'circle' ? 'circle' : 'box', width: Math.max(2, Math.min(960, r(b.width, 40))), height: Math.max(2, Math.min(960, r(b.height, 40))), ox: r(b.ox, 0), oy: r(b.oy, 0) };
+    if (out.shape === 'circle') out.height = out.width;
+    return out;
+  }
+  function boxOf(settings, name) {
+    const c = settings.costumes && settings.costumes[name];
+    return normBox(c || { shape: settings.shape, width: settings.width, height: settings.height, ox: 0, oy: 0 });
+  }
+  function blocksVisible() {
+    try {
+      const ws = api() && api().findWorkspace();
+      const svg = ws && ws.getParentSvg && ws.getParentSvg();
+      return !!(svg && svg.getBoundingClientRect().width > 0);
+    } catch (e) { return false; }
+  }
+  // 「物理_絵の形を えらぶ」だけを作り直す（ほかのブロックはそのまま）
+  function replacePick(vm, t, settings) {
+    const Eng = E();
+    const info = readInfo(t);
+    const code = Eng.P.pick.code;
+    const opts = { spriteName: t.getName(), targets: [], settings, rotate: info.rotateCode, interact: info.interact, argIds: info.argIds, only: ['pick'] };
+    const probe = Eng.compile(Object.assign({}, opts, { varId: () => 'x', listId: () => 'x' }));
+    const ids = ensureLocalVars(t, probe.vars);
+    const out = Eng.compile(Object.assign({}, opts, { varId: (n) => ids[n], listId: () => 'x', idPrefix: 'phys' }));
+    const old = info.defs[code] && t.blocks._blocks[info.defs[code]];
+    const top = out.blocks.find((b) => b.id === out.tops[0]);
+    if (old) { top.x = old.x; top.y = old.y; bulkDelete(t, [old.id]); }
+    bulkCreate(t, out.blocks);
+    changed(vm);
+  }
+  function saveCostumes(vm, t, costumes, extra) {
+    const info = readInfo(t);
+    if (!info.enabled) return;
+    const names = new Set(t.getCostumes().map((c) => c.name));
+    const keep = {};
+    Object.keys(costumes).forEach((k) => { if (names.has(k)) keep[k] = normBox(costumes[k]); });
+    const settings = Object.assign({}, info.settings, extra || {}, { costumes: keep });
+    if (!info.hasPick) {
+      vm.stopAll();
+      install(vm, t, { settings, targets: info.targets || [], rotate: info.settings.rotate, interact: info.interact, physNames: physicsSprites(vm).map((x) => x.getName()), withFlag: false });
+    } else replacePick(vm, t, settings);
+    // 動いている最中でも、次のコマで絵の形を読み直す
+    setLive(vm, t, 'CN', '');
+    if (blocksVisible()) refreshWs(vm, t);
+    invalidate();
+    hitCache.clear();
+  }
+  function setCostumeBox(vm, t, name, box) {
+    const info = readInfo(t);
+    const costumes = Object.assign({}, info.settings.costumes);
+    costumes[name] = normBox(box);
+    saveCostumes(vm, t, costumes);
+  }
+  // この当たり判定を、すべてのコスチュームと「ふつうの当たり判定」に使う
+  function setAllCostumes(vm, t, box) {
+    const b = normBox(box);
+    const costumes = {};
+    t.getCostumes().forEach((c) => { costumes[c.name] = b; });
+    saveCostumes(vm, t, costumes);
+    applySetting(vm, t, 'shape', b.shape);
+    applySetting(vm, t, 'width', b.width);
+    applySetting(vm, t, 'height', b.height);
+  }
+  // コスチュームの絵（画像）から、はば・たかさ・中心・形を決める（どのコスチュームでも使える）
+  function costumeImage(t, costume) {
+    const r = t.renderer || (VM && VM.renderer);
+    let size = null, rc = null;
+    try { size = r.getSkinSize(costume.skinId); rc = r.getSkinRotationCenter(costume.skinId); } catch (e) { size = null; }
+    if (!size) {
+      const br = costume.bitmapResolution || 1;
+      size = costume.size ? [costume.size[0] / br, costume.size[1] / br] : [40, 40];
+      rc = [(costume.rotationCenterX || 0) / br, (costume.rotationCenterY || 0) / br];
+    }
+    let url = '';
+    try { url = costume.asset.encodeDataURI(); } catch (e) { url = ''; }
+    return { url, w: size[0], h: size[1], rcx: rc[0], rcy: rc[1] };
+  }
+  function fitCostume(t, costume) {
+    const im = costumeImage(t, costume);
+    return new Promise((resolve) => {
+      const fallback = () => resolve(normBox({ shape: 'box', width: im.w, height: im.h, ox: im.w / 2 - im.rcx, oy: im.rcy - im.h / 2 }));
+      if (!im.url) { fallback(); return; }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const k = Math.min(4, 400 / Math.max(1, im.w, im.h));
+          const W = Math.max(1, Math.round(im.w * k)), H = Math.max(1, Math.round(im.h * k));
+          const cv = document.createElement('canvas');
+          cv.width = W; cv.height = H;
+          const g = cv.getContext('2d');
+          g.drawImage(img, 0, 0, W, H);
+          const d = g.getImageData(0, 0, W, H).data;
+          let l = W, rr = -1, tp = H, bt = -1, n = 0;
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            if (d[(y * W + x) * 4 + 3] > 40) { n++; if (x < l) l = x; if (x > rr) rr = x; if (y < tp) tp = y; if (y > bt) bt = y; }
+          }
+          if (rr < 0) { fallback(); return; }
+          const bw = (rr - l + 1) / k, bh = (bt - tp + 1) / k;
+          const fill = n / ((rr - l + 1) * (bt - tp + 1));
+          const cx = (l + rr + 1) / 2 / k, cy = (tp + bt + 1) / 2 / k;
+          const ratio = bw / bh;
+          const circle = fill > 0.72 && fill < 0.84 && ratio > 0.85 && ratio < 1.18;
+          resolve(normBox({ shape: circle ? 'circle' : 'box', width: circle ? Math.max(bw, bh) : bw, height: circle ? Math.max(bw, bh) : bh, ox: cx - im.rcx, oy: im.rcy - cy }));
+        } catch (e) { fallback(); }
+      };
+      img.onerror = fallback;
+      img.src = im.url;
+    });
+  }
+
   function applyTargets(vm, t, targets) {
     const info = readInfo(t);
     vm.stopAll();
@@ -674,7 +827,10 @@
   function enable(vm, t) {
     const info = readInfo(t);
     vm.stopAll();
-    const settings = Object.assign({}, DEFAULTS, autoSize(t));
+    const fit = autoSize(t);
+    const settings = Object.assign({}, DEFAULTS, { shape: fit.shape, width: fit.width, height: fit.height });
+    settings.costumes = {};
+    settings.costumes[curCostumeName(t)] = normBox(fit);
     const targets = info.targets && info.targets.length ? info.targets : defaultTargets(vm, t);
     const physNames = physicsSprites(vm).map((x) => x.getName()).concat([t.getName()]);
     install(vm, t, { settings, targets, rotate: false, interact: false, physNames, withFlag: true });
@@ -809,6 +965,22 @@
 .bai-phys-dlg h3{margin:0 0 8px;font-size:15px;color:#3d4152}
 .bai-phys-dlg p{margin:0 0 14px;font-size:13px;line-height:1.55}
 .bai-phys-dlg .bai-btns{display:flex;justify-content:flex-end;gap:8px}
+.bai-hb-btn{position:absolute;top:8px;right:8px;z-index:20;display:inline-flex;align-items:center;gap:6px;background:#fff;color:#d4537e;border:1.5px solid #d4537e;border-radius:999px;padding:5px 12px;font:bold 12px/1.2 "Helvetica Neue",Helvetica,Arial,sans-serif;cursor:pointer}
+.bai-hb-btn:hover{background:#fbeaf0}
+.bai-hb{position:absolute;inset:0;z-index:30;background:#fff;display:flex;flex-direction:column;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:#575e75;font-size:13px}
+.bai-hb-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #e9eef2}
+.bai-hb-head b{font-size:15px;color:#d4537e}
+.bai-hb-head .bai-hb-close{margin-left:auto;background:#4c97ff;color:#fff;border:0;border-radius:8px;padding:7px 12px;font-weight:bold;cursor:pointer}
+.bai-hb-body{flex:1;display:flex;min-height:0;gap:12px;padding:12px 14px}
+.bai-hb-view{flex:1;min-width:200px;min-height:200px;background:#f5f7fa;border:1px solid #e9eef2;border-radius:10px;position:relative;overflow:hidden}
+.bai-hb-view svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none}
+.bai-hb-side{width:230px;flex:none;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.bai-hb-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bai-hb-grid label{display:flex;flex-direction:column;gap:3px;font-size:12px}
+.bai-hb-grid input{width:100%;box-sizing:border-box;border:1px solid #d9dfe6;border-radius:8px;padding:6px 8px;font-size:14px;color:#575e75}
+.bai-hb-side .bai-phys-chip{width:100%;justify-content:center}
+.bai-hb-cos{font-weight:bold;color:#575e75;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bai-hb-overlay{position:fixed;pointer-events:none;z-index:45;overflow:visible}
 .bai-phys-toast{position:fixed;z-index:640;background:#3d4152;color:#fff;font:bold 13px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;padding:8px 12px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.25);pointer-events:none}
 `;
 
@@ -1037,7 +1209,16 @@
   function commit(key, v) {
     const t = popTarget;
     if (!t || !VM) return;
-    try { applySetting(VM, t, key, v); } catch (e) { /* noop */ }
+    try {
+      if (key === 'shape') {
+        // いまのコスチュームの当たり判定の形を変える
+        const name = curCostumeName(t);
+        const b = boxOf(readInfo(t).settings, name);
+        b.shape = v === 'circle' ? 'circle' : 'box';
+        if (b.shape === 'circle') b.width = Math.max(b.width, b.height);
+        setCostumeBox(VM, t, name, b);
+      } else applySetting(VM, t, key, v);
+    } catch (e) { /* noop */ }
     fillPop();
     updateRow();
   }
@@ -1067,8 +1248,14 @@
       el('button', { type: 'button', 'data-v': 'box', text: 'しかく', onclick: () => commit('shape', 'box') })
     ]);
     pop.appendChild(el('div', { class: 'bai-phys-sec', 'data-key': 'shape' }, [
-      el('div', { class: 'bai-phys-line' }, [el('span', { class: 'bai-lab', text: '形' })]), shapeSeg,
-      el('div', { class: 'bai-phys-note', text: 'ほかの物理スプライトとぶつかるときの形です。まるは、回転「する」のときころがります。' })
+      el('div', { class: 'bai-phys-line' }, [el('span', { class: 'bai-lab', text: '当たり判定の形' }), el('span', { class: 'bai-phys-note bai-cos', style: 'margin:0 0 0 auto' })]), shapeSeg,
+      el('div', { class: 'bai-phys-chips', style: 'margin-top:8px' }, [
+        el('button', { class: 'bai-phys-chip', type: 'button', text: 'コスチュームの画面で直す', onclick: () => { const t = popTarget; closePop(); openCostumeTab(t); } })
+      ]),
+      el('label', { class: 'bai-phys-line bai-show', style: 'margin-top:8px;font-size:13px;gap:6px;cursor:pointer' }, [
+        el('input', { type: 'checkbox', 'data-show': '1', onchange: (e) => setShowHitbox(e.target.checked) }), el('span', { text: 'ステージに当たり判定を出す' })
+      ]),
+      el('div', { class: 'bai-phys-note', text: 'ほかの物理スプライトとぶつかるときの形です（コスチュームごと）。地面やかべとは、絵の形で当たります。まるは、回転「する」のときころがります。' })
     ]));
     pop.appendChild(el('div', { class: 'bai-phys-sec', 'data-key': 'targets' }, [
       el('div', { class: 'bai-phys-line' }, [el('span', { class: 'bai-lab', text: '当たる相手' }), el('span', { class: 'bai-phys-note', style: 'margin:0 0 0 auto', text: 'えらばなかった相手はすりぬける' })]),
@@ -1077,17 +1264,6 @@
     ]));
     const det = el('details', { class: 'bai-phys-sec' }, [el('summary', { text: 'くわしい設定' })]);
     det.appendChild(slider('air', '空気のていこう', 0, 0.2, 0.005, null, '大きくすると、ゆっくり落ちて、ゆっくり止まります。'));
-    const sizeNum = (key) => {
-      const n = el('input', { class: 'bai-phys-num', type: 'number', step: '1', min: '2', max: '480', 'data-size': key });
-      n.addEventListener('change', () => { const v = Number(n.value); if (isFinite(v) && v > 0) commit(key, Math.max(2, Math.min(480, v))); });
-      return n;
-    };
-    det.appendChild(el('div', { class: 'bai-phys-sec', 'data-key': 'size' }, [
-      el('div', { class: 'bai-phys-line' }, [el('span', { class: 'bai-lab', text: '大きさ（はば・たかさ）' })]),
-      el('div', { class: 'bai-phys-line bai-size' }, [el('span', { text: 'はば' }), sizeNum('width'), el('span', { text: 'たかさ' }), sizeNum('height')]),
-      el('div', { class: 'bai-phys-chips' }, [el('button', { class: 'bai-phys-chip', type: 'button', text: '絵の大きさと形に合わせる', onclick: () => { if (popTarget) { try { fitSize(VM, popTarget); } catch (e) { /* noop */ } fillPop(); updateRow(); } } })]),
-      el('div', { class: 'bai-phys-note', text: '大きさ100%のときの大きさです。「大きさを〜%にする」で変えても、ついていきます。' })
-    ]));
     pop.appendChild(det);
     pop.appendChild(el('div', { class: 'bai-phys-foot' }, [
       el('button', { class: 'bai-phys-btn', type: 'button', text: 'ブロックを見る', onclick: () => { if (popTarget) showBlocks(VM, popTarget); } }),
@@ -1110,11 +1286,10 @@
       if (sec && sec.__set) sec.__set(info.settings[k], info.literal[k]);
     });
     pop.querySelectorAll('[data-key="rotate"] .bai-phys-seg button').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-v') === '1') === !!info.settings.rotate));
-    pop.querySelectorAll('[data-key="shape"] .bai-phys-seg button').forEach((b) => { b.classList.toggle('on', b.getAttribute('data-v') === info.settings.shape); b.disabled = info.literal.shape === false; });
-    ['width', 'height'].forEach((k) => {
-      const n = pop.querySelector('[data-size="' + k + '"]');
-      if (n && document.activeElement !== n) { n.value = fmt(info.settings[k]); n.disabled = info.literal[k] === false; }
-    });
+    const cb = boxOf(info.settings, curCostumeName(t));
+    pop.querySelectorAll('[data-key="shape"] .bai-phys-seg button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-v') === cb.shape));
+    pop.querySelector('.bai-cos').textContent = 'コスチューム「' + curCostumeName(t) + '」';
+    pop.querySelector('[data-show]').checked = showHitbox;
     // 当たる相手
     const box = pop.querySelector('.bai-tgs');
     box.textContent = '';
@@ -1145,6 +1320,327 @@
   }
 
   // ---------------------------------------------------------------
+  // 当たり判定を見る・直す
+  //  ・ステージに点線を出す（オンオフ。ブラウザに覚える）
+  //  ・コスチュームの画面で、絵の上に当たり判定を重ねて、ドラッグや数字で直す
+  // ---------------------------------------------------------------
+  let showHitbox = false;
+  try { showHitbox = localStorage.getItem('bai-phys-hitbox') === '1'; } catch (e) { showHitbox = false; }
+  const infoOf = (t) => {
+    const orig = t && t.sprite && t.sprite.clones && t.sprite.clones[0];
+    return orig ? state().info.get(orig.id) || null : null;
+  };
+  function setShowHitbox(on) {
+    showHitbox = !!on;
+    try { localStorage.setItem('bai-phys-hitbox', showHitbox ? '1' : '0'); } catch (e) { /* noop */ }
+    document.querySelectorAll('[data-show]').forEach((c) => { c.checked = showHitbox; });
+    drawHitboxes();
+  }
+  // エンジンと同じ計算で、当たり判定の中心のずれを出す
+  function centerOffset(t, box, rotate) {
+    const k = (t.size || 100) / 100;
+    let ex = box.ox * k, ey = box.oy * k;
+    if (rotate) {
+      const a = ((t.direction - 90) * Math.PI) / 180;
+      const x = ex;
+      ex = x * Math.cos(a) + ey * Math.sin(a);
+      ey = ey * Math.cos(a) - x * Math.sin(a);
+    } else if (t.direction < 0) ex = -ex;
+    return [ex, ey];
+  }
+  let hbSvg = null;
+  let hbRaf = 0;
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  function drawHitboxes() {
+    if (!showHitbox) { if (hbSvg) hbSvg.style.display = 'none'; return; }
+    if (!hbRaf) hbRaf = (window.requestAnimationFrame || setTimeout)(hbFrame);
+  }
+  function hbFrame() {
+    hbRaf = 0;
+    try { hbDraw(); } catch (e) { if (hbSvg) hbSvg.style.display = 'none'; }
+  }
+  function hbDraw() {
+    if (!showHitbox || !VM) { if (hbSvg) hbSvg.style.display = 'none'; return; }
+    const cv = VM.renderer && VM.renderer.canvas;
+    const r = cv && cv.getBoundingClientRect();
+    if (!r || r.width < 20) { if (hbSvg) hbSvg.style.display = 'none'; hbRaf = (window.requestAnimationFrame || setTimeout)(hbFrame); return; }
+    if (!hbSvg || !hbSvg.isConnected) {
+      hbSvg = document.createElementNS(SVGNS, 'svg');
+      hbSvg.setAttribute('class', 'bai-hb-overlay');
+      hbSvg.setAttribute('viewBox', '0 0 480 360');
+      hbSvg.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(hbSvg);
+    }
+    Object.assign(hbSvg.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    const shapes = [];
+    VM.runtime.targets.forEach((t) => {
+      if (t.isStage || !t.visible) return;
+      const inf = infoOf(t);
+      if (!inf || !inf.enabled) return;
+      const c = t.getCostumes()[t.currentCostume];
+      const box = boxOf(inf.settings, c ? c.name : '');
+      const k = (t.size || 100) / 100;
+      const [ex, ey] = centerOffset(t, box, inf.settings.rotate);
+      shapes.push({ circle: box.shape === 'circle', x: 240 + t.x + ex, y: 180 - (t.y + ey), w: box.width * k, h: box.height * k });
+    });
+    // 図形を使い回す（毎コマ作り直さない）
+    while (hbSvg.childNodes.length < shapes.length * 2) {
+      const a = document.createElementNS(SVGNS, 'path');
+      a.setAttribute('fill', 'rgba(212,83,126,.12)');
+      a.setAttribute('stroke', '#d4537e');
+      a.setAttribute('stroke-width', '2');
+      a.setAttribute('stroke-dasharray', '5 4');
+      a.setAttribute('vector-effect', 'non-scaling-stroke');
+      const d = document.createElementNS(SVGNS, 'circle');
+      d.setAttribute('r', '2');
+      d.setAttribute('fill', '#d4537e');
+      hbSvg.appendChild(a);
+      hbSvg.appendChild(d);
+    }
+    const kids = hbSvg.childNodes;
+    for (let i = 0; i < kids.length / 2; i++) {
+      const a = kids[i * 2], d = kids[i * 2 + 1];
+      const sh = shapes[i];
+      if (!sh) { a.style.display = 'none'; d.style.display = 'none'; continue; }
+      a.style.display = ''; d.style.display = '';
+      const rr = sh.w / 2;
+      a.setAttribute('d', sh.circle
+        ? 'M' + (sh.x - rr) + ',' + sh.y + 'a' + rr + ',' + rr + ' 0 1,0 ' + 2 * rr + ',0a' + rr + ',' + rr + ' 0 1,0 ' + -2 * rr + ',0Z'
+        : 'M' + (sh.x - sh.w / 2) + ',' + (sh.y - sh.h / 2) + 'h' + sh.w + 'v' + sh.h + 'h' + -sh.w + 'Z');
+      d.setAttribute('cx', sh.x);
+      d.setAttribute('cy', sh.y);
+    }
+    hbRaf = (window.requestAnimationFrame || setTimeout)(hbFrame);
+  }
+
+  // ---- コスチュームの画面 ----
+  let cosBtn = null;
+  let cos = null; // { el, t, name, box, view, svg }
+  const editorBox = () => document.querySelector('[class*="paint-editor_editor-container"]');
+  const canvasBox = () => document.querySelector('[class*="paint-editor_canvas-container"]');
+  function updateCostumeUi() {
+    const ed = editorBox();
+    const t = editing();
+    const inf = t ? state().info.get(t.id) : null;
+    const on = !!(ed && t && inf && inf.enabled);
+    if (!on) {
+      if (cosBtn) { cosBtn.remove(); cosBtn = null; }
+      if (cos) closeCosPanel();
+      return;
+    }
+    const host = canvasBox() || ed;
+    if (!cosBtn || !host.contains(cosBtn)) {
+      if (cosBtn) cosBtn.remove();
+      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+      cosBtn = el('button', { class: 'bai-hb-btn', type: 'button', title: '物理スプライトどうしがぶつかる形を見る・直す', onclick: () => openCosPanel(editing()) }, [el('span', { text: '◎' }), el('span', { text: '当たり判定' })]);
+      host.appendChild(cosBtn);
+    }
+    if (cos) {
+      if (cos.t !== t || !ed.contains(cos.el)) { closeCosPanel(); openCosPanel(t); } else if (curCostumeName(t) !== cos.name) fillCosPanel(true);
+    }
+  }
+  function openCostumeTab(t) {
+    if (!t || !VM) return;
+    if (VM.editingTarget !== t) { try { VM.setEditingTarget(t.id); } catch (e) { /* noop */ } }
+    const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+    const tab = tabs.find((x) => /コスチューム|Costumes/i.test(x.textContent || '')) || tabs[1];
+    if (tab) tab.click();
+    let n = 0;
+    const iv = setInterval(() => {
+      if (editorBox() || ++n > 40) { clearInterval(iv); if (editorBox()) openCosPanel(t); }
+    }, 100);
+  }
+  function closeCosPanel() {
+    if (cos && cos.el) cos.el.remove();
+    cos = null;
+  }
+  function openCosPanel(t) {
+    const ed = editorBox();
+    if (!t || !ed) return;
+    closeCosPanel();
+    if (getComputedStyle(ed).position === 'static') ed.style.position = 'relative';
+    const num = (key, label) => {
+      const n = el('input', { type: 'number', step: '1', 'data-hb': key });
+      n.addEventListener('change', () => {
+        if (!cos) return;
+        const v = Number(n.value);
+        if (!isFinite(v)) return;
+        const b = Object.assign({}, cos.box);
+        b[key] = v;
+        if (key === 'width' && b.shape === 'circle') b.height = v;
+        saveCos(b, true);
+      });
+      return el('label', {}, [el('span', { text: label }), n]);
+    };
+    const seg = el('div', { class: 'bai-phys-seg' }, [
+      el('button', { type: 'button', 'data-v': 'circle', text: 'まる', onclick: () => { if (!cos) return; const b = Object.assign({}, cos.box, { shape: 'circle' }); b.width = b.height = Math.max(b.width, b.height); saveCos(b, true); } }),
+      el('button', { type: 'button', 'data-v': 'box', text: 'しかく', onclick: () => { if (!cos) return; saveCos(Object.assign({}, cos.box, { shape: 'box' }), true); } })
+    ]);
+    const chip = (text, fn) => el('button', { class: 'bai-phys-chip', type: 'button', text, onclick: fn });
+    const status = el('div', { class: 'bai-phys-note bai-hb-status', style: 'margin:0;min-height:1.2em' });
+    const wrap = el('div', { class: 'bai-hb', role: 'dialog', 'aria-label': '当たり判定を直す' }, [
+      el('div', { class: 'bai-hb-head' }, [
+        el('b', { text: '当たり判定' }), el('span', { class: 'bai-hb-cos' }),
+        el('button', { class: 'bai-hb-close', type: 'button', text: '絵をかく画面にもどる', onclick: closeCosPanel })
+      ]),
+      el('div', { class: 'bai-hb-body' }, [
+        el('div', { class: 'bai-hb-view' }),
+        el('div', { class: 'bai-hb-side' }, [
+          el('div', {}, [el('div', { class: 'bai-lab', style: 'margin-bottom:6px', text: '形' }), seg]),
+          el('div', { class: 'bai-hb-grid' }, [num('width', 'はば'), num('height', 'たかさ'), num('ox', 'ずらす x'), num('oy', 'ずらす y')]),
+          chip('この絵に合わせる', () => { if (!cos) return; const c = cos.t.getCostumes().find((x) => x.name === cos.name); if (!c) return; status.textContent = '合わせています…'; fitCostume(cos.t, c).then((b) => { status.textContent = ''; saveCos(b, true); }); }),
+          chip('すべての絵に合わせる', () => {
+            if (!cos) return;
+            const t2 = cos.t;
+            const list = t2.getCostumes().slice();
+            status.textContent = '合わせています…';
+            const out = Object.assign({}, readInfo(t2).settings.costumes);
+            list.reduce((pr, c) => pr.then(() => fitCostume(t2, c).then((b) => { out[c.name] = b; })), Promise.resolve()).then(() => {
+              status.textContent = list.length + 'この絵に合わせました';
+              saveCostumes(VM, t2, out);
+              if (cos && cos.t === t2) fillCosPanel(true);
+              updateRow();
+            });
+          }),
+          chip('この当たり判定をすべての絵に使う', () => { if (!cos) return; setAllCostumes(VM, cos.t, cos.box); status.textContent = 'すべての絵に使いました'; fillCosPanel(false); }),
+          el('label', { class: 'bai-phys-line', style: 'gap:6px;font-size:13px;cursor:pointer' }, [el('input', { type: 'checkbox', 'data-show': '1', onchange: (e) => setShowHitbox(e.target.checked) }), el('span', { text: 'ステージにも点線を出す' })]),
+          status,
+          el('div', { class: 'bai-phys-note', style: 'margin:0', text: '点線の中が、ほかの物理スプライトとぶつかる形です（コスチュームごと、大きさ100%のとき）。角をドラッグで大きさ、まん中の丸をドラッグでずらせます。地面やかべとは、絵の形で当たります。' })
+        ])
+      ])
+    ]);
+    ed.appendChild(wrap);
+    cos = { el: wrap, t, name: null, box: null, vb: null };
+    fillCosPanel(true);
+  }
+  // 当たり判定を保存して、表示を直す
+  function saveCos(b, refit) {
+    if (!cos) return;
+    cos.box = normBox(b);
+    try { setCostumeBox(VM, cos.t, cos.name, cos.box); } catch (e) { /* noop */ }
+    fillCosPanel(refit);
+    updateRow();
+  }
+  function fillCosPanel(refit) {
+    if (!cos) return;
+    const t = cos.t;
+    const name = curCostumeName(t);
+    const info = readInfo(t);
+    if (!info.enabled) { closeCosPanel(); return; }
+    if (name !== cos.name) refit = true;
+    cos.name = name;
+    cos.box = boxOf(info.settings, name);
+    cos.el.querySelector('.bai-hb-cos').textContent = 'コスチューム「' + name + '」';
+    cos.el.querySelectorAll('.bai-phys-seg button').forEach((x) => x.classList.toggle('on', x.getAttribute('data-v') === cos.box.shape));
+    cos.el.querySelector('[data-hb="height"]').disabled = cos.box.shape === 'circle';
+    cos.el.querySelector('[data-show]').checked = showHitbox;
+    syncCosInputs();
+    drawCos(refit);
+  }
+  function syncCosInputs() {
+    ['width', 'height', 'ox', 'oy'].forEach((k) => {
+      const n = cos.el.querySelector('[data-hb="' + k + '"]');
+      if (n && document.activeElement !== n) n.value = String(cos.box[k]);
+    });
+  }
+  // 絵と当たり判定をかく（座標は、絵の中心が 0,0、右が x+、下が y+ の画面の向き）
+  function drawCos(refit) {
+    if (!cos) return;
+    const view = cos.el.querySelector('.bai-hb-view');
+    const c = cos.t.getCostumes().find((x) => x.name === cos.name);
+    const im = c ? costumeImage(cos.t, c) : { url: '', w: 40, h: 40, rcx: 20, rcy: 20 };
+    const b = cos.box;
+    if (refit || !cos.vb) {
+      const l = Math.min(-im.rcx, b.ox - b.width / 2), r = Math.max(im.w - im.rcx, b.ox + b.width / 2);
+      const tp = Math.min(-im.rcy, -b.oy - b.height / 2), bt = Math.max(im.h - im.rcy, -b.oy + b.height / 2);
+      const pad = Math.max(16, Math.max(r - l, bt - tp) * 0.18);
+      const vr = view.getBoundingClientRect();
+      const aspect = vr.width > 0 && vr.height > 0 ? vr.width / vr.height : 1.3;
+      let w = r - l + pad * 2, h = bt - tp + pad * 2;
+      if (w / h < aspect) w = h * aspect; else h = w / aspect;
+      cos.vb = [(l + r) / 2 - w / 2, (tp + bt) / 2 - h / 2, w, h];
+    }
+    const vb = cos.vb;
+    const vr = view.getBoundingClientRect();
+    const px = vr.width > 0 ? vb[2] / vr.width : 1; // 1画面ピクセルの大きさ
+    const hs = 6 * px;
+    const cx = b.ox, cy = -b.oy;
+    let shapes = '';
+    shapes += '<line x1="' + vb[0] + '" y1="0" x2="' + (vb[0] + vb[2]) + '" y2="0" stroke="#c7ced6" stroke-width="' + px + '" stroke-dasharray="' + 4 * px + ' ' + 4 * px + '"/>';
+    shapes += '<line x1="0" y1="' + vb[1] + '" x2="0" y2="' + (vb[1] + vb[3]) + '" stroke="#c7ced6" stroke-width="' + px + '" stroke-dasharray="' + 4 * px + ' ' + 4 * px + '"/>';
+    if (im.url) shapes += '<image href="' + im.url + '" x="' + -im.rcx + '" y="' + -im.rcy + '" width="' + im.w + '" height="' + im.h + '" preserveAspectRatio="none"/>';
+    const st = 'fill="rgba(212,83,126,.14)" stroke="#d4537e" stroke-width="' + 2 * px + '" stroke-dasharray="' + 6 * px + ' ' + 4 * px + '"';
+    const handle = (id, x, y, round) => (round
+      ? '<circle data-h="' + id + '" cx="' + x + '" cy="' + y + '" r="' + hs * 1.1 + '" fill="#fff" stroke="#d4537e" stroke-width="' + 2 * px + '" style="cursor:move"/>'
+      : '<rect data-h="' + id + '" x="' + (x - hs) + '" y="' + (y - hs) + '" width="' + 2 * hs + '" height="' + 2 * hs + '" fill="#fff" stroke="#d4537e" stroke-width="' + 2 * px + '" style="cursor:' + (id === 'nw' || id === 'se' ? 'nwse' : 'nesw') + '-resize"/>');
+    if (b.shape === 'circle') {
+      shapes += '<circle cx="' + cx + '" cy="' + cy + '" r="' + b.width / 2 + '" ' + st + '/>';
+      shapes += handle('r', cx + b.width / 2, cy, false);
+    } else {
+      shapes += '<rect x="' + (cx - b.width / 2) + '" y="' + (cy - b.height / 2) + '" width="' + b.width + '" height="' + b.height + '" ' + st + '/>';
+      shapes += handle('nw', cx - b.width / 2, cy - b.height / 2) + handle('ne', cx + b.width / 2, cy - b.height / 2) + handle('sw', cx - b.width / 2, cy + b.height / 2) + handle('se', cx + b.width / 2, cy + b.height / 2);
+    }
+    shapes += handle('c', cx, cy, true);
+    view.innerHTML = '<svg xmlns="' + SVGNS + '" viewBox="' + vb.join(' ') + '">' + shapes + '</svg>';
+    const svg = view.firstChild;
+    svg.querySelectorAll('[data-h]').forEach((h) => h.addEventListener('pointerdown', (ev) => startDrag(ev, h.getAttribute('data-h'), svg)));
+  }
+  function startDrag(ev, id, svg) {
+    if (!cos) return;
+    ev.preventDefault();
+    const m = svg.getScreenCTM();
+    if (!m) return;
+    const inv = m.inverse();
+    const toLocal = (e) => { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const q = p.matrixTransform(inv); return [q.x, -q.y]; };
+    const b0 = Object.assign({}, cos.box);
+    const p0 = toLocal(ev);
+    const L = b0.ox - b0.width / 2, R = b0.ox + b0.width / 2, Bm = b0.oy - b0.height / 2, T = b0.oy + b0.height / 2;
+    const move = (e) => {
+      const [x, y] = toLocal(e);
+      const b = Object.assign({}, b0);
+      if (id === 'c') { b.ox = b0.ox + (x - p0[0]); b.oy = b0.oy + (y - p0[1]); }
+      else if (id === 'r') { b.width = b.height = Math.max(2, 2 * Math.hypot(x - b0.ox, y - b0.oy)); }
+      else {
+        const fx = id === 'ne' || id === 'se' ? L : R; // 動かないほうの角
+        const fy = id === 'ne' || id === 'nw' ? Bm : T;
+        b.width = Math.max(2, Math.abs(x - fx)); b.height = Math.max(2, Math.abs(y - fy));
+        b.ox = (x + fx) / 2; b.oy = (y + fy) / 2;
+      }
+      cos.box = normBox(b);
+      syncCosInputs();
+      drawCos(false);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      saveCos(cos.box, false);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  // コスチュームの名前が変わったら、当たり判定の名前も直す（コスチュームの名前で覚えているため）
+  const costumeNames = new WeakMap();
+  let lastCosSig = '';
+  function checkCostumeRenames(vm) {
+    const list = sprites(vm);
+    const sig = list.map((x) => x.getCostumes().map((c) => c.name).join('\u0001')).join('\u0002');
+    if (sig === lastCosSig) return;
+    lastCosSig = sig;
+    hitCache.clear();
+    list.forEach((t) => {
+      const ren = {};
+      t.getCostumes().forEach((c) => { const old = costumeNames.get(c); if (old !== undefined && old !== c.name) ren[old] = c.name; costumeNames.set(c, c.name); });
+      if (!Object.keys(ren).length) return;
+      const inf = readInfo(t);
+      if (!inf.enabled || !Object.keys(ren).some((o) => inf.settings.costumes[o])) return;
+      const next = {};
+      Object.keys(inf.settings.costumes).forEach((k) => { next[Object.prototype.hasOwnProperty.call(ren, k) ? ren[k] : k] = inf.settings.costumes[k]; });
+      try { saveCostumes(vm, t, next); } catch (e) { /* noop */ }
+    });
+  }
+
+  // ---------------------------------------------------------------
   // はじめる
   // ---------------------------------------------------------------
   function init(vm) {
@@ -1163,11 +1659,12 @@
         queued = false;
         try { updateRow(); } catch (e) { /* noop */ }
         try { updateBadges(); } catch (e) { /* noop */ }
+        try { updateCostumeUi(); } catch (e) { /* noop */ }
       });
     };
     new MutationObserver((muts) => {
       // 自分で足したもの（行・しるし・まど）だけの変化は見ない
-      if (muts.every((m) => m.target && m.target.closest && m.target.closest('.bai-phys-row,.bai-phys-pop,.bai-phys-badge'))) return;
+      if (muts.every((m) => m.target && m.target.closest && m.target.closest('.bai-phys-row,.bai-phys-pop,.bai-phys-badge,.bai-hb,.bai-hb-btn'))) return;
       tick();
     }).observe(document.body, { childList: true, subtree: true });
     // targetsUpdate は、スプライトが動くたびに（毎コマ）来るので、ここでは軽いことだけをする
@@ -1182,6 +1679,9 @@
         if (pop && popTarget !== t) { if (t && readInfo(t).enabled) openPop(t); else closePop(); }
         tick();
       }
+      try { checkCostumeRenames(vm); } catch (e) { /* noop */ }
+      // 当たり判定の画面をひらいているときに、コスチュームが変わったら、その絵にする
+      if (cos && cos.t && curCostumeName(cos.t) !== cos.name) { try { fillCosPanel(true); } catch (e) { /* noop */ } }
       // スプライトがふえた・へった・名前が変わった
       const list = sprites(vm);
       const sig = list.map((x) => x.id + ':' + x.getName()).join('|');
@@ -1213,7 +1713,8 @@
         try { if (pop && !dragging) fillPop(); } catch (e) { /* noop */ }
       }, 250);
     });
-    window.addEventListener('resize', () => placePop());
+    window.addEventListener('resize', () => { placePop(); if (cos) drawCos(true); });
+    drawHitboxes();
     document.addEventListener('mousedown', (ev) => {
       if (!pop) return;
       if (pop.contains(ev.target) || (ev.target.closest && ev.target.closest('.bai-phys-row,.bai-phys-mask'))) return;
@@ -1244,7 +1745,8 @@
   }
 
   // テスト用に中身を見せる
-  window.__baiPhysicsUIApi = { readInfo, install, enable, disable, applySetting, applyTargets, syncAll, migrate, usedByKid, stopRunners, autoSize, fitSize, summary, namesOk, DEFAULTS, init, openPop, fillPop, updateRow, closePop };
+  window.__baiPhysicsUIApi = { readInfo, install, enable, disable, applySetting, applyTargets, syncAll, migrate, usedByKid, stopRunners, autoSize, fitSize, summary, namesOk, DEFAULTS, init, openPop, fillPop, updateRow, closePop,
+    boxOf, setCostumeBox, setAllCostumes, saveCostumes, fitCostume, curCostumeName, setShowHitbox, openCosPanel, closeCosPanel, openCostumeTab, centerOffset, isShowingHitbox: () => showHitbox };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

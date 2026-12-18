@@ -20,6 +20,9 @@
     VX: '物理_速さx', VY: '物理_速さy', W: '物理_回転の速さ', GROUND: '物理_地面', HIT_NAME: '物理_相手', ON: '物理_ON',
     SLEEP: '物理_ねむり', PREV: '物理_前', SLOPE: '物理_坂', BELOW: '物理_のっている',
     X0: '物理_前x', SX: '物理_止まった場所x', SY: '物理_止まった場所y', WALL: '物理_かべ',
+    // 当たり判定（コスチュームごと）：ずらす量、いまの中心のずれ、ふつうの形（コスチュームの設定がないとき）、いまの絵
+    OX: '物理_ずらすx', OY: '物理_ずらすy', EOX: '物理_中心x', EOY: '物理_中心y',
+    DS: '物理_ふつうの形', DW: '物理_ふつうのはば', DH: '物理_ふつうのたかさ', CN: '物理_いまの絵',
     // みんなのリストの中の自分
     BASE: '物理_わたしの欄', TOKEN: '物理_合言葉',
     // 計算のとちゅう
@@ -58,6 +61,7 @@
     overlap: { code: '物理_重なりを はかる', args: [] },
     circleBox: { code: '物理_まると しかくの 重なり %s %s %s %s %s %s', args: ['px', 'py', 'bw', 'bh', 'r', 'flip'] },
     resolve: { code: '物理_はねかえりを 計算する', args: [] },
+    pick: { code: '物理_絵の形を えらぶ', args: [] },
     register: { code: '物理_とうろく する', args: [] },
     report: { code: '物理_ほうこく する', args: [] },
     reset: { code: '物理_リセット する', args: [] },
@@ -107,6 +111,7 @@
   const ypos = () => ({ k: 'ypos' });
   const dirR = () => ({ k: 'dir' });
   const sizeR = () => ({ k: 'size' });
+  const costumeName = () => ({ k: 'costume' });
   const item = (idx) => ({ k: 'litem', idx });
   const llen = () => ({ k: 'llen' });
   const hitSomething = () => not(eq(V('HIT'), T('')));
@@ -190,7 +195,19 @@
         ])
       ], [call(P.register)])]),
       // ねむっているときは、起きるかどうかだけ調べる
+      // コスチュームが変わったら、その絵の当たり判定にする
+      IF(not(eq(costumeName(), V('CN'))), [set('CN', costumeName()), call(P.pick), set('SLEEP', N(0))]),
       IF(gt(V('SLEEP'), N(SLEEP_AT - 1)), [call(P.sleep), IF(gt(V('SLEEP'), N(SLEEP_AT - 1)), [stopThis()])]),
+      // 当たり判定の中心（ずらす量 × 大きさ。回るときは向きに合わせて回し、回らないときは左向きで左右を反対にする）
+      ...when(INT_ON, [IF(and(eq(V('OX'), N(0)), eq(V('OY'), N(0))), [set('EOX', N(0)), set('EOY', N(0))], [
+        set('EOX', mul(V('OX'), div(sizeR(), N(100)))),
+        set('EOY', mul(V('OY'), div(sizeR(), N(100)))),
+        ...(ROT_ON ? [IF(eq(V('ROT'), N(1)), [
+          set('TMP', V('EOX')),
+          set('EOX', add(mul(V('TMP'), fn('cos', sub(dirR(), N(90)))), mul(V('EOY'), fn('sin', sub(dirR(), N(90)))))),
+          set('EOY', sub(mul(V('EOY'), fn('cos', sub(dirR(), N(90)))), mul(V('TMP'), fn('sin', sub(dirR(), N(90))))))
+        ], [IF(lt(dirR(), N(0)), [set('EOX', neg(V('EOX')))])])] : [IF(lt(dirR(), N(0)), [set('EOX', neg(V('EOX')))])])
+      ])]),
       // 自分のスクリプトで「x座標を〜ずつ変える」などで、かべや坂にめりこんでいたら、なおす
       call(P.unstick),
       // 重力と空気のていこう
@@ -372,9 +389,9 @@
       repeat(slots(), [
         IF(not(eq(V('KB'), V('BASE'))), [
           // 相手の位置（まだ受け取っていない「ずれ」も入れる）
-          set('TMP', sub(add(item(kb('x')), item(kb('cx'))), xpos())),
+          set('TMP', sub(add(item(kb('x')), item(kb('cx'))), add(xpos(), V('EOX')))),
           IF(lt(abs(V('TMP')), add(hwMe(), item(kb('hw')))), [
-            set('TMP2', sub(add(item(kb('y')), item(kb('cy'))), ypos())),
+            set('TMP2', sub(add(item(kb('y')), item(kb('cy'))), add(ypos(), V('EOY')))),
             IF(and(lt(abs(V('TMP2')), add(hhMe(), item(kb('hh')))), lt(sub(V('TIME'), item(kb('time'))), N(FRESH))), [
               // 当たる相手か（自分か相手の「当たる相手」に入っていれば当たる）
               IF(or(contains(T(mask || '#'), join(T('|'), join(item(kb('name')), T('|')))), contains(item(kb('mask')), T(myTag))), [
@@ -580,7 +597,7 @@
     def(P.report, [
       IF(not(eq(item(my('token')), V('TOKEN'))), [call(P.register), stopThis()]),
       lrep(N(1), V('TIME')),
-      lrep(my('x'), xpos()), lrep(my('y'), ypos()), lrep(my('vx'), V('VX')), lrep(my('vy'), V('VY')),
+      lrep(my('x'), add(xpos(), V('EOX'))), lrep(my('y'), add(ypos(), V('EOY'))), lrep(my('vx'), V('VX')), lrep(my('vy'), V('VY')),
       IF(eq(V('ON'), N(1)), [lrep(my('im'), div(N(1), V('MASS')))], [lrep(my('im'), N(0))]),
       lrep(my('hw'), hwMe()), lrep(my('hh'), hhMe()), lrep(my('shape'), V('SHAPE')), lrep(my('time'), V('TIME')), lrep(my('wall'), V('WALL')),
       IF(gt(V('SLEEP'), N(SLEEP_AT - 1)), [lrep(my('state'), N(2))], [IF(gt(V('GROUND'), N(0)), [lrep(my('state'), N(1))], [lrep(my('state'), N(0))])])
@@ -590,7 +607,7 @@
     def(P.reset, [
       set('VX', N(0)), set('VY', N(0)), set('GROUND', N(0)), set('SLEEP', N(0)), set('SLOPE', N(0)),
       ...when(ROT_ON, [set('W', N(0))]), ...when(INT_ON, [set('BELOW', N(0))]),
-      set('HIT_NAME', T('')), set('ON', N(1)), set('TIME', nowSec())
+      set('HIT_NAME', T('')), set('ON', N(1)), set('TIME', nowSec()), set('CN', T('')), ...when(INT_ON, [set('EOX', N(0)), set('EOY', N(0))])
     ]);
     // めざめ：しばらく止まっていたあとに使われたら、前の速さを消す。ねむっていたら起こす
     def(P.wake, [
@@ -607,13 +624,26 @@
         [set('ROT', N(1)), rotStyle('all around')], [set('ROT', N(0)), ...when(ROT_ON, [set('W', N(0))])]),
       set('SLEEP', N(0))
     ]);
+    // くわしいせってい：形・はば・たかさは「ふつうの当たり判定」（コスチュームごとの設定がないときに使う）
     def(P.setup2, [
       set('AIR', A('空気')),
-      IF(or(eq(A('形'), T('まる')), eq(A('形'), N(1))), [set('SHAPE', N(1))], [set('SHAPE', N(0))]),
-      IF(gt(A('はば'), N(0)), [set('BW', A('はば'))], [set('BW', N(40))]),
-      IF(gt(A('たかさ'), N(0)), [set('BH', A('たかさ'))], [set('BH', N(40))]),
+      IF(or(eq(A('形'), T('まる')), eq(A('形'), N(1))), [set('DS', N(1))], [set('DS', N(0))]),
+      IF(gt(A('はば'), N(0)), [set('DW', A('はば'))], [set('DW', N(40))]),
+      IF(gt(A('たかさ'), N(0)), [set('DH', A('たかさ'))], [set('DH', N(40))]),
+      set('CN', T('')), call(P.pick),
       set('SLEEP', N(0))
     ]);
+    // 絵の形をえらぶ：コスチュームの名前ごとの当たり判定（形・はば・たかさ・ずらす x/y）。ないときは、ふつうの当たり判定
+    const costumes = (opts.settings && opts.settings.costumes) || {};
+    const pickBody = [];
+    Object.keys(costumes).forEach((name) => {
+      const c = costumes[name] || {};
+      pickBody.push(IF(eq(costumeName(), T(name)), [
+        set('SHAPE', N(c.shape === 'circle' ? 1 : 0)), set('BW', N(+c.width > 0 ? +c.width : 40)), set('BH', N(+c.height > 0 ? +c.height : 40)),
+        set('OX', N(+c.ox || 0)), set('OY', N(+c.oy || 0)), stopThis()
+      ]));
+    });
+    def(P.pick, pickBody.concat([set('SHAPE', V('DS')), set('BW', V('DW')), set('BH', V('DH')), set('OX', N(0)), set('OY', N(0))]));
     def(P.jump, [call(P.wake), IF(gt(V('GROUND'), N(0)), [set('VY', A('強さ')), set('GROUND', N(0))])]);
     def(P.setV, [call(P.wake), set('VX', A('x')), set('VY', A('y'))]);
     def(P.push, [call(P.wake), change('VX', A('x')), change('VY', A('y'))]);
@@ -697,6 +727,7 @@
         case 'xpos': return block('motion_xposition', pid).id;
         case 'ypos': return block('motion_yposition', pid).id;
         case 'dir': return block('motion_direction', pid).id;
+        case 'costume': { const b = block('looks_costumenumbername', pid); b.fields.NUMBER_NAME = { name: 'NUMBER_NAME', value: 'name' }; return b.id; }
         case 'size': return block('looks_size', pid).id;
         case 'litem': { const b = block('data_itemoflist', pid); b.fields.LIST = listField(); input(b, 'INDEX', e.idx, 'int'); return b.id; }
         case 'llen': { const b = block('data_lengthoflist', pid); b.fields.LIST = listField(); return b.id; }
