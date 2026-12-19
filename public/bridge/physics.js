@@ -1764,7 +1764,10 @@
   function isHiddenDef(B, b, codes) {
     if (!b || b.opcode !== 'procedures_definition') return false;
     const code = codeOf(B, b);
-    return !!code && code.indexOf('物理_') === 0 && codes.has(code);
+    if (!code) return false;
+    // 「＋ 機能」で入れた中身（「機能_」で始まる定義。/bridge/addons.js）も出さない
+    if (code.indexOf('機能_') === 0) return true;
+    return code.indexOf('物理_') === 0 && codes.has(code);
   }
   function installCodeAreaFilter(vm) {
     if (vm.__baiPhysHide || typeof vm.emitWorkspaceUpdate !== 'function') return;
@@ -1784,7 +1787,7 @@
     };
     vm.on('workspaceUpdate', () => setTimeout(installPaletteFilter, 0));
   }
-  const hiddenVarName = (name) => typeof name === 'string' && name.indexOf('物理_') === 0;
+  const hiddenVarName = (name) => typeof name === 'string' && (name.indexOf('物理_') === 0 || name.indexOf('機能_') === 0);
   function installPaletteFilter() {
     if (window.__baiPhysShowEngine) return;
     const ws = api() && api().findWorkspace();
@@ -1908,6 +1911,14 @@
     tick();
   }
 
+  // 「＋ 機能」（文字の表示・ライフ・敵の動き。/bridge/addons.js）
+  function loadAddons() {
+    if (window.__baiAddons || window.__baiAddonsNoBoot) return;
+    const s = document.createElement('script');
+    s.src = BASE + 'addons.js?h=' + Math.floor(Date.now() / 600000);
+    (document.head || document.documentElement).appendChild(s);
+  }
+
   function boot() {
     const go = (Eng) => {
       if (!Eng) return;
@@ -1916,7 +1927,7 @@
         const vm = api() && api().findVM();
         if (vm || ++tries > 240) {
           clearInterval(iv);
-          if (vm) init(vm);
+          if (vm) { init(vm); loadAddons(); }
         }
       }, 500);
     };

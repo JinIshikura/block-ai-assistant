@@ -12,3 +12,5 @@ node と jsdom、scratch-vm を使う。`learn-vm-test.js` は、課題（course
 `physics-sim-test.mjs` は `TURBO=warp TOUCH=1` で、高速モードと速い触れた判定を入れて動かせる（`SAVE=ファイル` で記録を保存して、くらべられる）。
 
 `zenkaku-test.js` は、数字の欄の全角→半角（`public/bridge/zenkaku.js`）を確かめる（node と jsdom。`NODE_PATH` に jsdom が要る）。
+
+`addons-text-test.js` は、「＋ 機能」の文字の表示（`public/bridge/addons.js`）を、拡張機能なしのふつうの scratch-vm（インタプリタ）で動かして確かめる（文字のならび・知らない文字・大きさ・書きかえ・名前の変更とコピー）。
