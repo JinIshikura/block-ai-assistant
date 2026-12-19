@@ -157,3 +157,13 @@ Scratchのエディタに、子ども向けのAIアシスタントを追加す�
 - 保存先：Cloudflare D1（バインド名 MON。表は自動で作る）。設定は KV（cfg:monitor）。30日より古い記録は自動で消す
 - 拡張機能の許可：tabs・storage・alarms・すべてのサイト（スクショのため）
 - テスト：tests/monitor-test.mjs（`node --experimental-sqlite`）、tests/bg-test.js
+
+## Scratch を軽くする（/bridge/perf.js）
+- 作品のページで、page-bridge が `/bridge/perf.js` を読みこむ（拡張機能の入れ直しはいらない）。設定は `public/config.json` の `perf`（`false` や `"off"` にすると止まる）
+  - `compile`：高速モード。「画面を再描画せずに実行する」ブロック定義を JavaScript にコンパイルして動かす（TurboWarp のコンパイラー。`/bridge/turbo.js`）。`"warp"`＝おすすめ、`"all"`＝スクリプトをぜんぶ（動かしながら変えたブロックは、旗を押し直すまで反映されない）、`"off"`
+  - `targetsFilter`：スプライトが動いても、エディターに見える数字（x・y など、整数にまるめたもの）や名前・コスチュームが変わらないときは、スプライトの一覧と情報を作り直さない
+  - `fastTouching`：「〜に触れた」を同じ答えのまま速く調べる
+  - `drawSkip`：何も変わっていないコマは、ステージをかき直さない（念のため0.5秒に1回はかく）
+- 物理（重力）のスプライトは、エンジンの中身（「物理_」で始まるブロック定義）をコードエリアに出さず、「物理_」の変数をパレットに出さない（作品の中には残るので、ふつうの Scratch でも動く）。子どもが使う変数は `🤖物理_速さx` などのように 🤖 をつける
+- TurboWarp のコンパイラーは MPL 2.0：`vendor/turbowarp-compiler/NOTICE.md`。作り直し：`bash tools/build-turbo.sh`（esbuild）
+- テスト：tests/turbo-fixture-test.js（TurboWarp の実行テスト150作品）、tests/turbo-mixed-test.js、tests/perf-touch-test.mjs、tests/physics-sim-test.mjs（`TURBO=warp TOUCH=1`）

@@ -337,6 +337,24 @@
     return Object.values(t.variables).find((v) => v.name === name && v.type === type) || null;
   }
 
+  // 前の版の作品の、子どもが使う変数（物理_速さx など）を、いまの名前（🤖物理_速さx など）に変える。
+  //  変数の ID はそのままなので、子どものスクリプトの中のブロックも、そのまま新しい名前になる
+  function renamePublicVars(t) {
+    const R = E().RENAMED || {};
+    let did = false;
+    Object.keys(R).forEach((old) => {
+      const v = localVar(t, old, '');
+      if (!v || localVar(t, R[old], '')) return;
+      try {
+        t.renameVariable(v.id, R[old]);
+        // スクリプトの中の変数ブロックの名前も直す（Scratch で名前を変えたときと同じ）
+        if (typeof t.blocks.updateBlocksAfterVarRename === 'function') t.blocks.updateBlocksAfterVarRename(v.id, R[old]);
+        did = true;
+      } catch (e) { /* noop */ }
+    });
+    return did;
+  }
+
   function newId() {
     return 'phys' + Math.random().toString(36).slice(2, 10) + (Date.now() % 100000).toString(36);
   }
@@ -418,6 +436,7 @@
   //  cfg: { settings, targets, rotate, interact, withFlag }
   function install(vm, t, cfg) {
     const Eng = E();
+    renamePublicVars(t);
     const info = readInfo(t);
     const physNames = new Set(cfg.physNames || []);
     const names = new Set(sprites(vm).map((x) => x.getName()));
@@ -513,6 +532,7 @@
   //  renames：名前が変わったスプライト { 前の名前: いまの名前 }（相手の名前は文字で書いてあるので、自分で直す）
   function syncAll(vm, renames) {
     const phys = physicsSprites(vm);
+    phys.forEach((x) => { if (renamePublicVars(x)) touched.add(x.id); });
     const physNames = new Set(phys.map((x) => x.getName()));
     const infos = new Map(phys.map((x) => [x, readInfo(x)]));
     const ren = renames || {};
@@ -614,7 +634,7 @@
     stopRunners(t);
     if (mode === 'all') {
       bulkDelete(t, readInfo(t).defTops);
-      const names = new Set(E().allVars || Object.values(E().VARS));
+      const names = new Set((E().allVars || Object.values(E().VARS)).concat(Object.keys(E().RENAMED || {})));
       Object.values(t.variables).filter((v) => v.type === '' && names.has(v.name)).forEach((v) => {
         try { vm.runtime.monitorBlocks.deleteBlock(v.id); } catch (e) { /* noop */ }
         t.deleteVariable(v.id);
@@ -884,8 +904,9 @@
     info.defTops.forEach((id) => { keyOf[id] = 'def:' + codeOf(t.blocks._blocks, t.blocks._blocks[id]); });
     info.runners.forEach((id) => { if (isPureRunner(t.blocks._blocks, t.blocks._blocks[id])) keyOf[id] = 'flag'; });
     if (info.pureClone) keyOf[info.pureClone] = 'clone';
-    const engine = Object.keys(keyOf);
-    if (!engine.length || !ws.getBlockById(engine[0])) return;
+    // コードエリアに出ているものだけ（エンジンの中身は出していない）
+    const engine = Object.keys(keyOf).filter((id) => ws.getBlockById(id));
+    if (!engine.length) return;
     needsLayout.delete(t.id);
     try {
       const mine = ws.getTopBlocks(false).filter((b) => !keyOf[b.id] && !(b.isShadow && b.isShadow()));
@@ -1137,7 +1158,7 @@
     const title = used ? '物理を止めますか？' : '物理のブロックを消しますか？';
     const text = used
       ? '「物理でジャンプ」などを自分のスクリプトで使っているので、ブロックは消さずに、物理（重力）だけ止めます。'
-      : 'このスプライトに入れた物理のブロック（定義ブロック）と、「物理_」の変数を消します。';
+      : 'このスプライトに入れた物理のブロック（定義ブロック）と、物理の変数（「物理_」「🤖物理_」）を消します。';
     confirmDialog(title, text, used ? '止める' : '消す', () => {
       try { disable(VM, t, used ? 'stop' : 'all'); } catch (e) { /* noop */ }
       closePop();
@@ -1648,9 +1669,68 @@
   // ---------------------------------------------------------------
   // はじめる
   // ---------------------------------------------------------------
+
+  // ---------------------------------------------------------------
+  // コードエリアを軽くする
+  //  ・エンジンの中身（「物理_」で始まるブロック定義、約3700ブロック）は、コードエリアに出さない
+  //    （作品の中には残るので、ふつうの Scratch でも動く。スプライトを開く時間が 約1.1秒→0.2秒）
+  //  ・「物理_」の変数・リストは、ブロックのパレット（と変数のえらぶところ）に出さない。子どもが使うのは「🤖物理_」の変数
+  // ---------------------------------------------------------------
+  function isHiddenDef(B, b, codes) {
+    if (!b || b.opcode !== 'procedures_definition') return false;
+    const code = codeOf(B, b);
+    return !!code && code.indexOf('物理_') === 0 && codes.has(code);
+  }
+  function installCodeAreaFilter(vm) {
+    if (vm.__baiPhysHide || typeof vm.emitWorkspaceUpdate !== 'function') return;
+    vm.__baiPhysHide = true;
+    const orig = vm.emitWorkspaceUpdate;
+    vm.emitWorkspaceUpdate = function () {
+      const t = this.editingTarget;
+      const blocks = t && t.blocks;
+      if (!blocks || window.__baiPhysShowEngine || !Array.isArray(blocks._scripts) || typeof blocks.blockToXML !== 'function') return orig.apply(this, arguments);
+      const B = blocks._blocks;
+      const codes = engineCodes();
+      if (!blocks._scripts.some((id) => isHiddenDef(B, B[id], codes))) return orig.apply(this, arguments);
+      blocks.toXML = function (comments) {
+        return this._scripts.filter((id) => !isHiddenDef(this._blocks, this._blocks[id], codes)).map((id) => this.blockToXML(id, comments)).join();
+      };
+      try { return orig.apply(this, arguments); } finally { delete blocks.toXML; }
+    };
+    vm.on('workspaceUpdate', () => setTimeout(installPaletteFilter, 0));
+  }
+  const hiddenVarName = (name) => typeof name === 'string' && name.indexOf('物理_') === 0;
+  function installPaletteFilter() {
+    if (window.__baiPhysShowEngine) return;
+    const ws = api() && api().findWorkspace();
+    if (!ws) return;
+    const patch = (obj) => {
+      if (!obj || obj.__baiPhysVars || typeof obj.getVariablesOfType !== 'function') return false;
+      const o = obj.getVariablesOfType;
+      obj.getVariablesOfType = function () {
+        const r = o.apply(this, arguments);
+        if (!Array.isArray(r)) return r;
+        return r.filter((v) => !(v && hiddenVarName(typeof v.getName === 'function' ? v.getName() : v.name)));
+      };
+      obj.__baiPhysVars = true;
+      return true;
+    };
+    let did = patch(ws);
+    try { if (typeof ws.getVariableMap === 'function') did = patch(ws.getVariableMap()) || did; } catch (e) { /* noop */ }
+    if (did) setTimeout(refreshPalette, 30);
+  }
+
   function init(vm) {
     if (VM) return;
     VM = vm;
+    try {
+      installCodeAreaFilter(vm);
+      // もう開いているスプライトにエンジンの中身があれば、コードエリアを読みこみ直して消す
+      const t0 = vm.editingTarget;
+      const codes = engineCodes();
+      if (t0 && t0.blocks && Array.isArray(t0.blocks._scripts) && t0.blocks._scripts.some((id) => isHiddenDef(t0.blocks._blocks, t0.blocks._blocks[id], codes))) vm.emitWorkspaceUpdate();
+    } catch (e) { /* noop */ }
+    try { installPaletteFilter(); } catch (e) { /* noop */ }
     if (!document.getElementById('bai-phys-css')) {
       const st = el('style', { id: 'bai-phys-css' });
       st.textContent = CSS;

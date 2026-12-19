@@ -5,3 +5,8 @@ node と jsdom、scratch-vm を使う。`learn-vm-test.js` は、課題（course
 `physics-ui-test.js` は、右下の「物理（重力）」チェックボックス（`public/bridge/physics.js`）で、ブロックの入れ方・設定の保存・押し合いの切りかえ・名前の変更・消し方・AIへの見せ方・Pythonの画面を確かめる（node と jsdom）。
 `physics-sim-test.mjs` は、物理のブロック（`public/bridge/physics-engine.js`）の動き（落下・はねかえり・まさつ・坂・かべ・押し合い・つみかさね・回転・クローン・保存して読みこみ直し）を、ヘッドレスの Chrome で本物の scratch-vm と scratch-render を使って確かめる（`node tests/physics-sim-test.mjs [名前のはじめ]`）。
 物理スプライトどうしの衝突（ななめの衝突・3段づみ・箱にボールを落とす・ねむり）と、止まったあとの重さも測る。`tests/physics/engine-v1.js` は前の版（第1版）のエンジンで、前の版の作品が新しい版に入れかわるかのテスト（`physics-ui-test.js`）に使う。
+
+`turbo-fixture-test.js` は、高速モード（`public/bridge/turbo.js`）を、TurboWarp の実行テストの作品（`FIXTURES`、150こ）で、いつもの Scratch と結果がくらべる（`MODE=warp` で「画面を再描画せずに実行する」だけのコンパイル）。
+`turbo-mixed-test.js` は、`warp` のとき（いつもの Scratch が動かすスクリプトから、コンパイルしたブロック定義を呼ぶ）の、待つ・止める・送って待つ・再帰・0.5秒をこえるループ・クローン・動かしながらの変更を確かめる。
+`perf-touch-test.mjs` は、「〜に触れた」を速く調べるしくみ（`perf.js`）が、もともとの調べ方と同じ答えになるかを、たくさんの組み合わせで確かめる。
+`physics-sim-test.mjs` は `TURBO=warp TOUCH=1` で、高速モードと速い触れた判定を入れて動かせる（`SAVE=ファイル` で記録を保存して、くらべられる）。

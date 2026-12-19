@@ -319,9 +319,21 @@ const argOf = (t, callId, i) => {
     old.blocks.createBlock({ id: 'oldhat', opcode: 'event_whenkeypressed', next: 'oldcall', parent: null, inputs: {}, fields: { KEY_OPTION: { name: 'KEY_OPTION', value: 'space' } }, shadow: false, topLevel: true, x: 0, y: 0 });
     old.blocks.createBlock({ id: 'oldcall', opcode: 'procedures_call', next: null, parent: 'oldhat', inputs: { [j1[0]]: { name: j1[0], block: 'oldarg', shadow: 'oldarg' } }, fields: {}, shadow: false, topLevel: false, mutation: { tagName: 'mutation', children: [], proccode: PE.P.jump.code, argumentids: jp1.mutation.argumentids, warp: 'false' } });
     old.blocks.createBlock({ id: 'oldarg', opcode: 'text', next: null, parent: 'oldcall', inputs: {}, fields: { TEXT: { name: 'TEXT', value: '10' } }, shadow: true, topLevel: false });
+    // 自分のスクリプトで、前の名前の変数（物理_速さx）を使っている
+    old.blocks.createBlock({ id: 'oldhat2', opcode: 'event_whenkeypressed', next: 'oldset', parent: null, inputs: {}, fields: { KEY_OPTION: { name: 'KEY_OPTION', value: 'a' } }, shadow: false, topLevel: true, x: 0, y: 200 });
+    old.blocks.createBlock({ id: 'oldset', opcode: 'data_setvariableto', next: null, parent: 'oldhat2', inputs: { VALUE: { name: 'VALUE', block: 'oldsetv', shadow: 'oldsetv' } }, fields: { VARIABLE: { name: 'VARIABLE', value: '物理_速さx', id: ids['物理_速さx'], variableType: '' } }, shadow: false, topLevel: false });
+    old.blocks.createBlock({ id: 'oldsetv', opcode: 'text', next: null, parent: 'oldset', inputs: {}, fields: { TEXT: { name: 'TEXT', value: '5' } }, shadow: true, topLevel: false });
     const i0 = U.readInfo(old);
     ok(i0.enabled && i0.legacy, '前の版の物理ブロックだとわかる');
+    ok(!!ids['物理_速さx'], '（前の版の変数の名前は 物理_速さx）');
     U.syncAll(vm);
+    {
+      const vx = old.variables[ids['物理_速さx']];
+      const names = Object.values(old.variables).map((v) => v.name);
+      ok(vx && vx.name === '🤖物理_速さx' && names.indexOf('物理_速さx') < 0 && names.filter((n) => n === '🤖物理_速さx').length === 1, '子どもが使う変数は 🤖 つきの名前になる（ID はそのまま、ふえない）');
+      ok(old.blocks.getBlock('oldset').fields.VARIABLE.value === '🤖物理_速さx', '自分のスクリプトの中の変数ブロックも、新しい名前になる');
+      ['🤖物理_速さy', '🤖物理_地面', '🤖物理_相手'].forEach((n) => ok(names.filter((x) => x === n).length === 1, n + ' がある（1つだけ）'));
+    }
     const i1 = U.readInfo(old);
     const allCodes = Object.values(old.blocks._blocks).filter((b) => b.opcode === 'procedures_prototype' || b.opcode === 'procedures_call').map((b) => b.mutation.proccode);
     ok(!i1.legacy && !allCodes.some((c) => (PE.LEGACY || []).indexOf(c) >= 0), '前の版のブロック（相手をさがす・ぶつかって押す・半径の設定など）は消えて、新しい版になる');

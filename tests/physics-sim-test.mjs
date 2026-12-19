@@ -163,7 +163,7 @@ if (r) {
   ok(Math.abs(+a.vx + 4 * +bb.vx - 8) < 1, '運動量が保存される（' + (+a.vx + 4 * +bb.vx).toFixed(2) + '、はじめ 8）');
 }
 // 8d. プレイヤーが歩いてはこを押す（重いはこほど、押しにくい）
-const walker = (targets) => `{ name: 'プレイヤー', svg: 'player', x: -150, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1 }, targets: ${targets} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['call', 'setV', [3, {v: '物理_速さy'}]]]]]) }`;
+const walker = (targets) => `{ name: 'プレイヤー', svg: 'player', x: -150, y: -114, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: 1 }, targets: ${targets} }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['forever', [['call', 'setV', [3, {v: '🤖物理_速さy'}]]]]]) }`;
 for (const m of [1, 4]) {
   r = await run('push-walk' + m, `runScenario({ frames: 90, sprites: [ ${ground}, ${walker(TT('はこ'))},
     { name: 'はこ', svg: 'box', x: -60, y: -119, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, mass: ${m} }, targets: ${TT('プレイヤー')} } } ] })`);

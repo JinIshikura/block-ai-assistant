@@ -36,39 +36,49 @@
     vm.__baiTargetsFilter = true;
     const orig = vm.emitTargetsUpdate;
     if (typeof orig !== 'function') return;
-    const sig = () => {
+    // エディターに見える値（えらんでいるスプライトの x・y・向き・大きさ、スプライトの名前・コスチューム など）
+    const sigPos = () => {
       const ed = vm.editingTarget;
-      let s = ed ? ed.id + '|' + Math.round(ed.x) + ',' + Math.round(ed.y) + ',' + Math.round(ed.direction) + ',' + Math.round(ed.size) + ',' +
-        (ed.visible ? 1 : 0) + (ed.draggable ? 1 : 0) + ed.rotationStyle : '';
+      let s = ed ? Math.round(ed.x) + ',' + Math.round(ed.y) + ',' + Math.round(ed.direction) + ',' + Math.round(ed.size) : '';
+      const ts = vm.runtime.targets;
+      for (let i = 0; i < ts.length; i++) if (ts[i].isOriginal) s += ',' + ts[i].currentCostume;
+      return s;
+    };
+    const sigMain = () => {
+      const ed = vm.editingTarget;
+      let s = ed ? ed.id + '|' + (ed.visible ? 1 : 0) + (ed.draggable ? 1 : 0) + ed.rotationStyle : '';
       const ts = vm.runtime.targets;
       for (let i = 0; i < ts.length; i++) {
         const t = ts[i];
         if (!t.isOriginal) continue;
         const sp = t.sprite;
-        s += '|' + t.id + ':' + t.getName() + ':' + t.currentCostume + ':' + (sp ? sp.costumes.length + ':' + sp.sounds.length : '');
+        s += '|' + t.id + ':' + t.getName() + ':' + (sp ? sp.costumes.length + ':' + sp.sounds.length : '');
       }
       return s;
     };
-    let last = null;
+    let lastMain = null;
+    let lastPos = null;
     state.tuSkipped = 0;
     state.tuSent = 0;
+    const remember = () => {
+      try { lastMain = sigMain(); lastPos = sigPos(); } catch (e) { lastMain = lastPos = null; }
+    };
     vm.emitTargetsUpdate = function (triggerProjectChange) {
       // false：作品が動いているあいだ（runtime のコマの終わり）に来るもの。それ以外（名前を変えた など）はいつも通り
       if (triggerProjectChange === false && state.settings.targetsFilter) {
-        let s;
-        try { s = sig(); } catch (e) { s = null; }
-        if (s !== null && s === last) { state.tuSkipped++; return; }
+        let m, p;
+        try { m = sigMain(); p = sigPos(); } catch (e) { m = p = null; }
+        if (m !== null && m === lastMain && p === lastPos) { state.tuSkipped++; return; }
         state.tuSent++;
         const r = orig.apply(this, arguments);
-        last = s;
+        remember();
         return r;
       }
       const r = orig.apply(this, arguments);
-      try { last = sig(); } catch (e) { last = null; }
+      remember();
       return r;
     };
   }
-
 
   // ---- 「〜に触れた」を速く調べる（結果は Scratch とまったく同じ）----
   //  Scratch（scratch-render）の isTouchingDrawables は、重なっている四角の中の点をひとつずつ、
@@ -201,11 +211,33 @@
     if (!R || R.__baiDrawSkip || typeof R.draw !== 'function') return false;
     R.__baiDrawSkip = true;
     let dirty = true;
+    let maybe = false;
     let lastDraw = 0;
     let skinHooked = false;
+    // 前にかいたときの、スプライトごとの見た目の値
+    let lastSnaps = new Map();
+    const takeSnaps = (all) => {
+      const m = new Map();
+      for (let i = 0; i < all.length; i++) { const d = all[i]; if (d) m.set(d, { skin: d.skin, v: snap(d) }); }
+      return m;
+    };
+    const changedSinceLastDraw = (all) => {
+      let n = 0;
+      for (let i = 0; i < all.length; i++) {
+        const d = all[i];
+        if (!d) continue;
+        n++;
+        const o = lastSnaps.get(d);
+        if (!o || o.skin !== d.skin || !sameSnap(o.v, snap(d))) return true;
+      }
+      return n !== lastSnaps.size;
+    };
     state.drawn = 0;
     state.drawSkipped = 0;
     state.markDirty = () => { dirty = true; };
+    // どの命令でかき直しになったか（きれい→よごれ になったときだけ数える。調べる用）
+    state.dirtyBy = {};
+    const why = (name) => { if (!dirty) state.dirtyBy[name] = (state.dirtyBy[name] || 0) + 1; };
     // スプライト（drawable）のいまの見た目の値
     const snap = (d) => {
       const u = d._uniforms || {};
@@ -229,7 +261,7 @@
       if (!p) return true;
       if (!p.__baiEmitHook && typeof p.emit === 'function') {
         const origEmit = p.emit;
-        p.emit = function () { dirty = true; return origEmit.apply(this, arguments); };
+        p.emit = function (ev) { why('skin:' + ev); dirty = true; return origEmit.apply(this, arguments); };
         p.__baiEmitHook = true;
       }
       return true;
@@ -242,26 +274,23 @@
       if (!desc || typeof desc.value !== 'function') continue;
       const orig = desc.value;
       if (DRAWABLE_UPDATE[name]) {
-        // 同じ値を入れなおしただけ（毎コマ「x座標を0にする」など）のときは、かき直さない
-        R[name] = function (drawableID) {
-          const d = !dirty && this._allDrawables && this._allDrawables[drawableID];
-          if (!d) { dirty = true; return orig.apply(this, arguments); }
-          const skin = d.skin;
-          const before = snap(d);
-          const r = orig.apply(this, arguments);
-          if (d.skin !== skin || !sameSnap(before, snap(d))) dirty = true;
-          return r;
+        // スプライトの場所・向きなどは、コマのとちゅうで動かしてもどすこと（物理の「1つ下に動いて地面を調べて、もどる」など）が
+        // よくあるので、ここでは「変わったかも」とだけ覚えて、かく直前に、前にかいたときとくらべる
+        R[name] = function () {
+          maybe = true;
+          return orig.apply(this, arguments);
         };
       } else if (name === 'setDrawableOrder') {
         R[name] = function () {
-          if (dirty || !Array.isArray(this._drawList)) { dirty = true; return orig.apply(this, arguments); }
+          if (dirty || !Array.isArray(this._drawList)) { why(name); dirty = true; return orig.apply(this, arguments); }
           const before = this._drawList.join(',');
           const r = orig.apply(this, arguments);
-          if (this._drawList.join(',') !== before) dirty = true;
+          if (this._drawList.join(',') !== before) { why(name); dirty = true; }
           return r;
         };
       } else {
         R[name] = function () {
+          why(name);
           dirty = true;
           const r = orig.apply(this, arguments);
           if (!skinHooked) skinHooked = hookSkins();
@@ -272,7 +301,11 @@
     const origDraw = R.draw;
     R.draw = function () {
       const now = Date.now();
-      if (!dirty && state.settings.drawSkip && now - lastDraw < 500 && !(this._snapshotCallbacks && this._snapshotCallbacks.length)) {
+      const all = this._allDrawables;
+      if (!dirty && maybe && state.settings.drawSkip) {
+        if (!Array.isArray(all) || changedSinceLastDraw(all)) { why('drawable'); dirty = true; } else maybe = false;
+      }
+      if (!dirty && !maybe && state.settings.drawSkip && now - lastDraw < 500 && !(this._snapshotCallbacks && this._snapshotCallbacks.length)) {
         state.drawSkipped++;
         return;
       }
@@ -280,6 +313,8 @@
       lastDraw = now;
       const r = origDraw.apply(this, arguments);
       dirty = false;
+      maybe = false;
+      if (Array.isArray(all)) lastSnaps = takeSnaps(all);
       return r;
     };
     const mark = () => { dirty = true; };
@@ -319,7 +354,7 @@
       if (state.turbo) state.turbo.setMode(m);
       else if (m !== 'off') loadTurbo(vm, state);
     };
-    state.stats = () => ({ settings: state.settings, tuSkipped: state.tuSkipped, tuSent: state.tuSent, touchFast: state.touchFast || 0, touchSlow: state.touchSlow || 0, drawn: state.drawn, drawSkipped: state.drawSkipped, turbo: state.turbo ? state.turbo.stats() : null });
+    state.stats = () => ({ settings: state.settings, tuSkipped: state.tuSkipped, tuSent: state.tuSent, touchFast: state.touchFast || 0, touchSlow: state.touchSlow || 0, drawn: state.drawn, drawSkipped: state.drawSkipped, dirtyBy: state.dirtyBy, turbo: state.turbo ? state.turbo.stats() : null });
   }
 
   // テスト用

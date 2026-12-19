@@ -12,12 +12,16 @@
   'use strict';
 
   // ---- 変数（「このスプライトのみ」） ----
+  // 子どもが使う変数は、AI（ブロックAIアシスタント）が作ったとわかるように、頭に 🤖 をつける。
+  //  それ以外の「物理_」の変数は、拡張機能のエディターではブロックのパレットに出さない（physics.js）
+  //  RENAMED：前の名前 → いまの名前（前の版の作品は、physics.js が名前を変える。変数の ID はそのまま）
+  const RENAMED = { '物理_速さx': '🤖物理_速さx', '物理_速さy': '🤖物理_速さy', '物理_地面': '🤖物理_地面', '物理_相手': '🤖物理_相手' };
   const VARS = {
     // 設定
     G: '物理_重力', MU: '物理_すべりやすさ', BOUNCE: '物理_はねかえり', MASS: '物理_重さ', ROT: '物理_回転', AIR: '物理_空気',
     SHAPE: '物理_形', BW: '物理_はば', BH: '物理_たかさ',
     // ようす
-    VX: '物理_速さx', VY: '物理_速さy', W: '物理_回転の速さ', GROUND: '物理_地面', HIT_NAME: '物理_相手', ON: '物理_ON',
+    VX: '🤖物理_速さx', VY: '🤖物理_速さy', W: '物理_回転の速さ', GROUND: '🤖物理_地面', HIT_NAME: '🤖物理_相手', ON: '物理_ON',
     SLEEP: '物理_ねむり', PREV: '物理_前', SLOPE: '物理_坂', BELOW: '物理_のっている',
     STUCK: '物理_はまっている', X0: '物理_前x', SX: '物理_止まった場所x', SY: '物理_止まった場所y', WALL: '物理_かべ',
     // 当たり判定（コスチュームごと）：ずらす量、いまの中心のずれ、ふつうの形（コスチュームの設定がないとき）、いまの絵
@@ -841,7 +845,7 @@
     return { blocks, tops, topInfo, vars: Object.values(VARS).filter((v) => used.has(v)), allVars: Object.values(VARS), list: usesList ? LIST : null, procInfo, mask: split.mask, terrain: split.terrain };
   }
 
-  const api = { VERSION: 2, VARS, LIST, STRIDE, F, P, PUBLIC, LEGACY, compile, SUB, SLEEP_AT, splitTargets };
+  const api = { VERSION: 2, VARS, LIST, STRIDE, F, P, PUBLIC, LEGACY, RENAMED, PUBLIC_VARS: Object.values(RENAMED), compile, SUB, SLEEP_AT, splitTargets };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BaiPhysics = api;
 })(typeof window !== 'undefined' ? window : globalThis);

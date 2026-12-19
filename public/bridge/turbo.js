@@ -3,7 +3,7 @@
  * vendor/turbowarp-compiler : TurboWarp scratch-vm のコンパイラー（https://github.com/TurboWarp/scratch-vm）
  *   This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
  *   If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
- *   ソース：https://github.com/JinIshikura/block-ai-assistant/tree/main/vendor/turbowarp-compiler
+ *   ソース：https://block-ai-assistant.pages.dev/bridge/turbo-src.zip（vendor/turbowarp-compiler と src/turbo。くわしくは NOTICE.md）
  *   （元の scratch-vm の部分は BSD 3-Clause：Copyright (c) 2016, Massachusetts Institute of Technology）
  */
 (() => {

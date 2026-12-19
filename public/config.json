@@ -40,5 +40,11 @@
       }
     ]
   },
-  "latestExtension": "0.21.0"
+  "latestExtension": "0.21.0",
+  "perf": {
+    "compile": "warp",
+    "targetsFilter": true,
+    "fastTouching": true,
+    "drawSkip": true
+  }
 }

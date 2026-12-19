@@ -110,7 +110,7 @@ async function runScenario(sc) {
     vm.runtime.targets.filter((t) => !t.isStage).forEach((t, k) => {
       const key = t.isOriginal ? t.getName() : t.getName() + '#' + k;
       const v = (n) => { const id = tInfo[t.getName()] && tInfo[t.getName()].ids[n]; const vv = id && t.variables[id]; return vv ? vv.value : undefined; };
-      row[key] = { x: +t.x.toFixed(2), y: +t.y.toFixed(2), d: +t.direction.toFixed(1), vx: v('物理_速さx'), vy: v('物理_速さy'), g: v('物理_地面'), hit: v('物理_相手'), w: v('物理_回転の速さ'), sl: v('物理_ねむり'), bl: v('物理_のっている'), pen: v('物理_めりこみ'), nx: v('物理_向きx'), ny: v('物理_向きy'), base: v('物理_わたしの欄'), hn: v('物理_相手'), wl: v('物理_かべ'), q: v('物理_一時3') };
+      row[key] = { x: +t.x.toFixed(2), y: +t.y.toFixed(2), d: +t.direction.toFixed(1), vx: v('🤖物理_速さx'), vy: v('🤖物理_速さy'), g: v('🤖物理_地面'), hit: v('🤖物理_相手'), w: v('物理_回転の速さ'), sl: v('物理_ねむり'), bl: v('物理_のっている'), pen: v('物理_めりこみ'), nx: v('物理_向きx'), ny: v('物理_向きy'), base: v('物理_わたしの欄'), hn: v('🤖物理_相手'), wl: v('物理_かべ'), q: v('物理_一時3') };
     });
     trace.push(row);
     if (sc.capture && f % sc.capture === 0) { renderer.draw(); (window.__frames = window.__frames || []).push(document.getElementById('c').toDataURL('image/jpeg', 0.85)); }

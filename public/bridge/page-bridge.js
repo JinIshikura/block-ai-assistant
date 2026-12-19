@@ -127,7 +127,8 @@
     }
     return seen;
   }
-  const PHYS_PUBLIC_VARS = ['物理_速さx', '物理_速さy', '物理_地面', '物理_相手'];
+  // 子どもが使う物理の変数（🤖 がついている。前の版の名前も、まだ直っていない作品のために入れておく）
+  const PHYS_PUBLIC_VARS = ['🤖物理_速さx', '🤖物理_速さy', '🤖物理_地面', '🤖物理_相手', '物理_速さx', '物理_速さy', '物理_地面', '物理_相手'];
 
   // ---------------------------------------------------------------
   // スプライトさがし
@@ -261,8 +262,8 @@
       if (ptops.size) {
         lines.push('  物理（重力）: ON。画面右下の「物理（重力）」のチェックで入れたブロックがあります（中身は省略。さわらない）。');
         lines.push('    自分のスクリプトで使えるブロック: 物理でジャンプ (強さ)、物理で速さを決める (x) (y)、物理で力をくわえる (x) (y)、物理で発射する (向き) (速さ)、物理で回す (回る速さ)、物理をとめる、物理をうごかす');
-        lines.push('    使える変数: 物理_速さx、物理_速さy、物理_地面（1なら地面の上）、物理_相手（さいごにぶつかった相手の名前）。重力などの数字は、右下の「⚙ 設定」で変える');
-        lines.push('    歩かせるときは「物理で速さを決める (3) (物理_速さy)」のように速さで動かすと、すべり・押し合いも正しく動く（x座標を変えても、かべで止まり、ゆるい坂はのぼれる）');
+        lines.push('    使える変数: 🤖物理_速さx、🤖物理_速さy、🤖物理_地面（1なら地面の上）、🤖物理_相手（さいごにぶつかった相手の名前）。🤖 は AI が作った変数のしるし。重力などの数字は、右下の「⚙ 設定」で変える');
+        lines.push('    歩かせるときは「物理で速さを決める (3) (🤖物理_速さy)」のように速さで動かすと、すべり・押し合いも正しく動く（x座標を変えても、かべで止まり、ゆるい坂はのぼれる）');
       }
       const tops = blocks.getScripts().filter((id) => !ptops.has(id));
       if (!tops.length) {
@@ -2286,6 +2287,16 @@
       if (window.__baiPhysicsUI || !/^\/projects\//.test(location.pathname)) return;
       const s = document.createElement('script');
       s.src = 'https://block-ai-assistant.pages.dev/bridge/physics.js?h=' + Math.floor(Date.now() / 600000);
+      (document.head || document.documentElement).appendChild(s);
+    } catch (e) { /* noop */ }
+  })();
+
+  // Scratch を軽くする（高速モードなど。/bridge/perf.js、設定は /config.json の perf）
+  (function loadPerf() {
+    try {
+      if (window.__baiPerf || !/^\/projects\//.test(location.pathname)) return;
+      const s = document.createElement('script');
+      s.src = 'https://block-ai-assistant.pages.dev/bridge/perf.js?h=' + Math.floor(Date.now() / 600000);
       (document.head || document.documentElement).appendChild(s);
     } catch (e) { /* noop */ }
   })();
