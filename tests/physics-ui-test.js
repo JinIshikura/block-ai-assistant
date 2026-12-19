@@ -86,10 +86,12 @@ const argOf = (t, callId, i) => {
   ok(info.runners.length === 1 && ball.blocks.getBlock(info.runners[0]).opcode === 'event_whenflagclicked', '緑の旗のスクリプトが1つできる');
   ok(!info.interact && !info.rotateCode, 'ほかに物理スプライトがない・回転しない → 押し合いと回転のブロックは入れない（軽くする）');
   const nBlocks1 = Object.keys(ball.blocks._blocks).length;
-  ok(nBlocks1 > 300 && nBlocks1 < 1300, 'ブロックの数（影もふくめて）' + nBlocks1);
+  // はしを数字で当てる分と、回転してもまっすぐな当たり判定の分がふえた（エンジンのブロックはコードの場所にはかくす）
+  ok(nBlocks1 > 300 && nBlocks1 < 1700, 'ブロックの数（影もふくめて）' + nBlocks1);
+  ok(info.settings.hitRotate === false && info.rotFix, '当たり判定の回転は、さいしょは「回らない」。「回転方法：どの方向にも」なので、まっすぐにしてからしらべるブロックが入る');
   ok(physVars(ball).length >= 12 && physVars(ball).every((v) => ball.variables[v.id]), '変数（このスプライトのみ）「物理_〜」ができる（' + physVars(ball).length + 'こ）');
   ok(!Object.values(vm.runtime.getTargetForStage().variables).some((v) => v.name === PE.LIST), '押し合いがなければ、すべてのスプライト用のリストは作らない');
-  ok(JSON.stringify(info.targets) === JSON.stringify([{ type: 'sprite', name: 'はこ' }, { type: 'sprite', name: '地面' }, { type: 'edge' }]), '当たる相手は、さいしょは全部（ほかのスプライトとステージのはし）');
+  ok(JSON.stringify(info.targets) === JSON.stringify([{ type: 'sprite', name: 'はこ' }, { type: 'sprite', name: '地面' }, { type: 'edge', sides: '上下左右' }]), '当たる相手は、さいしょは全部（ほかのスプライトとステージの上下左右のはし）');
   ok(Math.abs(info.settings.gravity - 1) < 1e-9 && info.settings.width === 38 && info.settings.height === 38 && info.settings.shape === 'box', '設定：重力1、はば・たかさは絵の大きさから（' + info.settings.width + '×' + info.settings.height + '）、形は' + info.settings.shape);
   ok(!!$('.bai-phys-pop'), '設定のまどがひらく');
   ok(!!$('.bai-phys-toast') && /緑の旗/.test($('.bai-phys-toast').textContent), '「緑の旗をおすと、重力が働きます」と出る');
@@ -188,6 +190,25 @@ const argOf = (t, callId, i) => {
   gChip.querySelector('input').dispatchEvent(new w.Event('change'));
   await sleep(20);
   ok(!U.readInfo(box).targets.some((x) => x.name === '地面'), '「地面」をはずすと、当たる相手から消える');
+  // ---- ステージのはしを、上・下・左・右それぞれ ----
+  ok($$('.bai-phys-pop .bai-edges [data-side]').length === 4 && $$('.bai-phys-pop .bai-edges [data-side]').every((c) => c.querySelector('input').checked), 'はしのチップが4つ（上・下・左・右）、さいしょは全部オン');
+  const sideChip = (c) => $$('.bai-phys-pop .bai-edges [data-side]').find((x) => x.getAttribute('data-side') === c);
+  sideChip('上').querySelector('input').checked = false;
+  sideChip('上').querySelector('input').dispatchEvent(new w.Event('change'));
+  await sleep(20);
+  ok(JSON.stringify(U.readInfo(box).targets.find((x) => x.type === 'edge')) === JSON.stringify({ type: 'edge', sides: '下左右' }), '「上」をはずすと、はしは下・左・右だけ（ブロックから読み直しても同じ）');
+  ok(!sideChip('上').querySelector('input').checked && sideChip('下').querySelector('input').checked, 'チップの表示も変わる');
+  for (const c of ['下', '左', '右']) { sideChip(c).querySelector('input').checked = false; sideChip(c).querySelector('input').dispatchEvent(new w.Event('change')); await sleep(20); }
+  ok(!U.readInfo(box).targets.some((x) => x.type === 'edge'), '全部はずすと、はしには当たらない');
+  for (const c of ['上', '下', '左', '右']) { sideChip(c).querySelector('input').checked = true; sideChip(c).querySelector('input').dispatchEvent(new w.Event('change')); await sleep(20); }
+  ok(JSON.stringify(U.readInfo(box).targets.find((x) => x.type === 'edge')) === JSON.stringify({ type: 'edge', sides: '上下左右' }), 'もどすと、上下左右');
+  // ---- 当たり判定の回転 ----
+  const hrBtn = (v) => $$('.bai-phys-pop [data-key="hitRotate"] button').find((b) => b.getAttribute('data-v') === v);
+  ok(hrBtn('0').classList.contains('on'), '「回らない」がえらばれている');
+  hrBtn('1').click(); await sleep(20);
+  ok(U.readInfo(box).settings.hitRotate === true && !U.readInfo(box).rotFix && hrBtn('1').classList.contains('on'), '「絵といっしょに回る」をおすと、まっすぐにするブロックはなくなる');
+  hrBtn('0').click(); await sleep(20);
+  ok(U.readInfo(box).settings.hitRotate === false && U.readInfo(box).rotFix, '「回らない」にもどせる');
 
   // ---- ステージをえらぶと、行が消える ----
   await select('Stage');

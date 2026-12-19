@@ -165,5 +165,6 @@ Scratchのエディタに、子ども向けのAIアシスタントを追加す�
   - `fastTouching`：「〜に触れた」を同じ答えのまま速く調べる
   - `drawSkip`：何も変わっていないコマは、ステージをかき直さない（念のため0.5秒に1回はかく）
 - 物理（重力）のスプライトは、エンジンの中身（「物理_」で始まるブロック定義）をコードエリアに出さず、「物理_」の変数をパレットに出さない（作品の中には残るので、ふつうの Scratch でも動く）。子どもが使う変数は `🤖物理_速さx` などのように 🤖 をつける
+- 物理の設定で、ステージのはしを上・下・左・右それぞれ当たるか選べる（はしは当たり判定の数字でしらべるので、絵がはみ出していても上に上がらない）。「当たり判定の回転」は、新しく入れるときは「回らない」。回らないときは、しらべる間だけ回転方法を「左右のみ」にするので、回転の計算をしない分だけ軽い
 - TurboWarp のコンパイラーは MPL 2.0：`vendor/turbowarp-compiler/NOTICE.md`。作り直し：`bash tools/build-turbo.sh`（esbuild）
 - テスト：tests/turbo-fixture-test.js（TurboWarp の実行テスト150作品）、tests/turbo-mixed-test.js、tests/perf-touch-test.mjs、tests/physics-sim-test.mjs（`TURBO=warp TOUCH=1`）

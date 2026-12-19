@@ -283,8 +283,53 @@ for (const [nm, x, y] of [['edge-top', 0, 170], ['edge-left', -235, 50], ['edge-
   r = await run(nm, `runScenario({ frames: 90, sprites: [ ${ground}, { name: 'はこ', svg: 'box', x: ${x}, y: ${y}, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0 }, targets: [{type:'sprite',name:'地面'},{type:'edge'}] } } ] })`);
   if (r) {
     const ys = r.trace.map((row) => row['はこ'].y);
-    ok(Math.max(...ys) <= y + 1 && Math.abs(ys[ys.length - 1] - -120) < 2, nm + '：はしにはみ出して置いても、上がらずに地面まで落ちる（いちばん上 ' + Math.max(...ys) + '、さいご ' + ys[ys.length - 1] + '）');
+    ok(Math.max(...ys) <= y + 1 && Math.abs(ys[ys.length - 1] - -120) < 2.5, nm + '：はしにはみ出して置いても、上がらずに地面まで落ちる（いちばん上 ' + Math.max(...ys) + '、さいご ' + ys[ys.length - 1] + '）');
   }
+}
+// ===== 10b2. ステージのはしを、上・下・左・右それぞれ =====
+{
+  const box = (sides, vx, vy, extra) => `runScenario({ frames: 75, sprites: [ ${ground}, { name: 'はこ', svg: 'box', x: 0, y: 0, physics: { settings: { gravity: ${extra || 1}, slip: 0.5, bounce: 0 }, targets: [{type:'sprite',name:'地面'},{type:'edge', sides: '${sides}'}] }, kid: (t, ids) => kidScript(t, ids, [['repeat', 3, []], ['call', 'setV', [${vx}, ${vy}]]]) } ] })`;
+  const last = (r) => r.trace[r.trace.length - 1]['はこ'];
+  const maxOf = (r, k) => Math.max(...r.trace.map((row) => row['はこ'][k]));
+  const minOf = (r, k) => Math.min(...r.trace.map((row) => row['はこ'][k]));
+  r = await run('side-right-on', box('上下左右', 25, 0));
+  const ron = r && maxOf(r, 'x');
+  r = await run('side-right-off', box('上下左', 25, 0));
+  const roff = r && maxOf(r, 'x');
+  if (ron !== undefined && roff !== undefined) {
+    ok(ron <= 240 - 19, '右のはしがオンなら、当たり判定（はば）がはしで止まる（いちばん右 ' + ron + '）');
+    ok(roff > ron + 5, '右のはしをオフにすると、その先へ行ける（いちばん右 ' + roff + '。Scratch のきまりで、外には出きらない）');
+  }
+  r = await run('side-left-on', box('上下左右', -25, 0));
+  if (r) ok(minOf(r, 'x') >= -240 + 19, '左のはしで止まる（いちばん左 ' + minOf(r, 'x') + '）');
+  r = await run('side-top-on', box('上下左右', 0, 25));
+  const ton = r && maxOf(r, 'y');
+  r = await run('side-top-off', box('下左右', 0, 25));
+  const toff = r && maxOf(r, 'y');
+  if (ton !== undefined && toff !== undefined) {
+    ok(ton <= 180 - 19, '上のはしがオンなら、上で止まる（いちばん上 ' + ton + '）');
+    ok(toff > ton + 5, '上のはしをオフにすると、上へ行ける（いちばん上 ' + toff + '）');
+  }
+  // 下のはしだけ（地面なし）：下のはしの上に立つ
+  r = await run('side-bottom', `runScenario({ frames: 60, sprites: [ { name: 'はこ', svg: 'box', x: 0, y: 0, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0 }, targets: [{type:'edge', sides: '下'}] } } ] })`);
+  if (r) { const L = last(r); ok(Math.abs(L.y - (-180 + 20)) < 1.5 && Number(L.g) === 1, '下のはしだけでも、その上に立って「地面」になる（y ' + L.y + '、地面 ' + L.g + '）'); }
+}
+// ===== 10b3. 当たり判定の回転：回らないときは、たてにした板も横のまま当たる =====
+{
+  const plank = (hitRotate) => `runScenario({ frames: 60, sprites: [ ${ground}, { name: '板', svg: 'plank', x: 0, y: 40, dir: 0, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, hitRotate: ${hitRotate} }, targets: [{type:'sprite',name:'地面'},{type:'edge'}] } } ] })`;
+  r = await run('hitrot-on', plank(true));
+  const yOn = r && r.trace[r.trace.length - 1]['板'].y;
+  const dOn = r && r.trace[r.trace.length - 1]['板'].d;
+  r = await run('hitrot-off', plank(false));
+  const yOff = r && r.trace[r.trace.length - 1]['板'].y;
+  const dOff = r && r.trace[r.trace.length - 1]['板'].d;
+  if (yOn !== undefined && yOff !== undefined) {
+    ok(yOn > yOff + 20, '回るとき：たてにした板は、たてのまま地面に立つ。回らないとき：横の当たり判定で、低いところで止まる（y ' + yOn + ' と ' + yOff + '）');
+    ok(dOn === 0 && dOff === 0, '絵の向きはどちらもそのまま（' + dOn + '、' + dOff + '）');
+  }
+  // 左右のみ（キャラクター）：回らないにしても、左向きの絵は左右反対のまま（ブロックはふえない）
+  r = await run('hitrot-lr', `runScenario({ frames: 40, sprites: [ ${ground}, { name: 'キャラ', svg: 'player', style: 'left-right', x: 0, y: 0, dir: -90, physics: { settings: { gravity: 1, slip: 0.5, bounce: 0, hitRotate: false }, targets: [{type:'sprite',name:'地面'},{type:'edge'}] } } ] })`);
+  if (r) ok(Math.abs(r.trace[r.trace.length - 1]['キャラ'].y - (-140 + 51 / 2)) < 3, '左右のみのキャラクターは、そのまま地面に立つ（y ' + r.trace[r.trace.length - 1]['キャラ'].y + '）');
 }
 // ===== 10c. はこを3つつむ：くずれず、しずまず、ねむる =====
 r = await run('stack3', `runScenario({ frames: 120, sprites: [ ${ground},

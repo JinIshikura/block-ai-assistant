@@ -25,6 +25,8 @@
     SLEEP: '物理_ねむり', PREV: '物理_前', SLOPE: '物理_坂', BELOW: '物理_のっている',
     STUCK: '物理_はまっている', X0: '物理_前x', SX: '物理_止まった場所x', SY: '物理_止まった場所y', WALL: '物理_かべ',
     // 当たり判定（コスチュームごと）：ずらす量、いまの中心のずれ、ふつうの形（コスチュームの設定がないとき）、いまの絵
+    // 当たり判定が絵といっしょに回るか（1：回る、0：回らない）
+    HROT: '物理_判定の回転',
     OX: '物理_ずらすx', OY: '物理_ずらすy', EOX: '物理_中心x', EOY: '物理_中心y',
     DS: '物理_ふつうの形', DW: '物理_ふつうのはば', DH: '物理_ふつうのたかさ', CN: '物理_いまの絵',
     // みんなのリストの中の自分
@@ -56,6 +58,7 @@
     moveX: { code: '物理_よこに うごく %s', args: ['dx'] },
     moveY: { code: '物理_たてに うごく %s', args: ['dy'] },
     hit: { code: '物理_当たりを しらべる', args: [] },
+    hitIn: { code: '物理_まっすぐで しらべる', args: [] },
     probe: { code: '物理_坂を さぐる %s', args: ['向き'] },
     rotate: { code: '物理_回転を すすめる', args: [] },
     tryTurn: { code: '物理_回して みる %s', args: ['角度'] },
@@ -118,6 +121,29 @@
   const costumeName = () => ({ k: 'costume' });
   const item = (idx) => ({ k: 'litem', idx });
   const llen = () => ({ k: 'llen' });
+  // ステージのはし（上・下・左・右）。絵ではなく、当たり判定（はば・たかさ・ずらす）の数字で調べる（軽い）
+  //  sides：'上下左右' のうち当たる向き。ないときは4つとも
+  const EDGE = { 左: -240, 右: 240, 下: -180, 上: 180 };
+  function edgeCond(sides) {
+    const want = typeof sides === 'string' ? sides : '上下左右';
+    const parts = [];
+    if (want.indexOf('左') >= 0) parts.push(lt(sub(add(xpos(), V('EOX')), hwMe()), N(EDGE.左)));
+    if (want.indexOf('右') >= 0) parts.push(gt(add(add(xpos(), V('EOX')), hwMe()), N(EDGE.右)));
+    if (want.indexOf('下') >= 0) parts.push(lt(sub(add(ypos(), V('EOY')), hhMe()), N(EDGE.下)));
+    if (want.indexOf('上') >= 0) parts.push(gt(add(add(ypos(), V('EOY')), hhMe()), N(EDGE.上)));
+    if (!parts.length) return null;
+    return parts.reduce((a, b) => or(a, b));
+  }
+  // はしの内がわへもどす（はみ出している向きだけ）
+  function edgeClamp(sides) {
+    const out = [];
+    if (sides.indexOf('左') >= 0) out.push(IF(lt(sub(add(xpos(), V('EOX')), hwMe()), N(EDGE.左)), [cx(sub(N(EDGE.左), sub(add(xpos(), V('EOX')), hwMe())))]));
+    if (sides.indexOf('右') >= 0) out.push(IF(gt(add(add(xpos(), V('EOX')), hwMe()), N(EDGE.右)), [cx(sub(N(EDGE.右), add(add(xpos(), V('EOX')), hwMe())))]));
+    if (sides.indexOf('下') >= 0) out.push(IF(lt(sub(add(ypos(), V('EOY')), hhMe()), N(EDGE.下)), [cy(sub(N(EDGE.下), sub(add(ypos(), V('EOY')), hhMe())))]));
+    if (sides.indexOf('上') >= 0) out.push(IF(gt(add(add(ypos(), V('EOY')), hhMe()), N(EDGE.上)), [cy(sub(N(EDGE.上), add(add(ypos(), V('EOY')), hhMe())))]));
+    return out;
+  }
+  const edgeSidesOf = (terrain) => { const e = terrain.find((tg) => tg.type === 'edge'); return e && typeof e.sides === 'string' ? e.sides : '上下左右'; };
   const hitSomething = () => not(eq(V('HIT'), T('')));
   const noHit = () => eq(V('HIT'), T(''));
   // 欄の場所：わたし（物理_わたしの欄）、相手（物理_相手の欄）、足もと（物理_のっている）
@@ -176,6 +202,13 @@
     const steps = (a) => fn('ceiling', div(abs(a), N(SUB)));
     const { terrain, mask } = splitTargets(opts);
     const myTag = '|' + opts.spriteName + '|';
+    // 当たり判定の回転：HROT（回る）か、回らないか。回らないときに、絵が回る（「どの向きにも回転する」）スプライトだけ、
+    //  地面やかべを調べるあいだ「左右のみ」にして、まっすぐの絵で調べる（ROTFIX）
+    const HROT = !!(opts.settings && opts.settings.hitRotate);
+    const ROTFIX = !HROT && (!!(opts.settings && opts.settings.rotate) || opts.rotStyle === 'all around');
+    const EDGE_ON = terrain.some((tg) => tg.type === 'edge');
+    if (!ROTFIX) skip.add(P.hitIn);
+    if (!HROT) skip.add(P.tryTurn);
     const rolling = () => and(eq(V('SHAPE'), N(1)), eq(V('ROT'), N(1)));
 
     // 1コマ（1/30秒。Scratch のくり返し1回で1コマ）
@@ -203,10 +236,10 @@
       IF(not(eq(costumeName(), V('CN'))), [set('CN', costumeName()), call(P.pick), set('SLEEP', N(0))]),
       IF(gt(V('SLEEP'), N(SLEEP_AT - 1)), [call(P.sleep), IF(gt(V('SLEEP'), N(SLEEP_AT - 1)), [stopThis()])]),
       // 当たり判定の中心（ずらす量 × 大きさ。回るときは向きに合わせて回し、回らないときは左向きで左右を反対にする）
-      ...when(INT_ON, [IF(and(eq(V('OX'), N(0)), eq(V('OY'), N(0))), [set('EOX', N(0)), set('EOY', N(0))], [
+      ...when(INT_ON || EDGE_ON, [IF(and(eq(V('OX'), N(0)), eq(V('OY'), N(0))), [set('EOX', N(0)), set('EOY', N(0))], [
         set('EOX', mul(V('OX'), div(sizeR(), N(100)))),
         set('EOY', mul(V('OY'), div(sizeR(), N(100)))),
-        ...(ROT_ON ? [IF(eq(V('ROT'), N(1)), [
+        ...(ROT_ON && HROT ? [IF(eq(V('ROT'), N(1)), [
           set('TMP', V('EOX')),
           set('EOX', add(mul(V('TMP'), fn('cos', sub(dirR(), N(90)))), mul(V('EOY'), fn('sin', sub(dirR(), N(90)))))),
           set('EOY', sub(mul(V('EOY'), fn('cos', sub(dirR(), N(90)))), mul(V('TMP'), fn('sin', sub(dirR(), N(90))))))
@@ -350,6 +383,8 @@
       set('STUCK', T('')),
       call(P.hit),
       IF(noHit(), [stopThis()]),
+      // ステージのはしからはみ出しているときは、はしの内がわまで動かす（はしは数字で決まるので、ぴったりもどせる）
+      ...when(EDGE_ON, [IF(eq(V('HIT'), T('はし')), edgeClamp(edgeSidesOf(terrain)).concat([call(P.hit), IF(noHit(), [stopThis()])]))]),
       // 前のコマから同じ相手にはまったまま：さがし直さない（軽くするため）
       IF(eq(V('HIT'), V('TMP2')), [set('STUCK', V('HIT')), stopThis()]),
       set('TMP', N(0)),
@@ -391,12 +426,17 @@
     const hitBody = [set('HIT', T(''))];
     terrain.forEach((tg) => {
       let cond, label;
-      if (tg.type === 'edge') { cond = touching('_edge_'); label = 'はし'; }
+      if (tg.type === 'edge') { cond = edgeCond(tg.sides); label = 'はし'; }
       else { cond = touching(tg.name); label = tg.name; }
+      if (!cond) return;
       // はまっている相手（出られなかった相手）は、出られるまで当たらない
       hitBody.push(IF(and(cond, not(eq(V('STUCK'), T(label)))), [set('HIT', T(label)), stopThis()]));
     });
-    def(P.hit, hitBody);
+    if (ROTFIX) {
+      // 当たり判定が回らない：向きが90度でないときは、調べるあいだだけ「左右のみ」にする（左向きは左右反対のまま）
+      def(P.hit, [IF(eq(dirR(), N(90)), [call(P.hitIn)], [rotStyle('left-right'), call(P.hitIn), rotStyle('all around')])]);
+      def(P.hitIn, hitBody);
+    } else def(P.hit, hitBody);
 
     // ぶつかりを しらべる：ほかの物理スプライトと形が重なっていたら、はねかえす
     def(P.bodies, [
@@ -559,7 +599,7 @@
       IF(eq(V('SHAPE'), N(1)), [
         // 地面やほかのものの上では、じっさいに動いた分だけ転がる（すべらずに転がる）
         IF(gt(V('GROUND'), N(0)), [set('W', div(mul(sub(xpos(), V('X0')), N(57.3)), add(hwMe(), N(0.001))))], [set('W', mul(V('W'), N(0.98)))])
-      ], [
+      ], HROT ? [
         IF(eq(V('GROUND'), N(1)), [
           call(P.tryTurn, [N(10)]),
           set('TMP2', V('TMP')),
@@ -576,20 +616,23 @@
             ])
           ])
         ], [IF(eq(V('GROUND'), N(2)), [set('W', mul(V('W'), N(0.8)))], [set('W', mul(V('W'), N(0.98)))])])
+      ] : [
+        // 当たり判定が回らないときは、しかくは角からたおれない（「物理で回す」の回転だけ、だんだん止まる）
+        IF(gt(V('GROUND'), N(0)), [set('W', mul(V('W'), N(0.8)))], [set('W', mul(V('W'), N(0.98)))])
       ]),
       IF(gt(V('W'), N(WMAX)), [set('W', N(WMAX))]),
       IF(lt(V('W'), N(-WMAX)), [set('W', N(-WMAX))]),
       IF(lt(abs(V('W')), N(0.05)), [set('W', N(0)), stopThis()]),
       turnR(V('W')),
       // しかくが回ってめりこんだら、少し上にずらす。だめなら回るのをやめる（まるは形が変わらないので調べない）
-      IF(eq(V('SHAPE'), N(0)), [
+      ...when(HROT, [IF(eq(V('SHAPE'), N(0)), [
         call(P.hit),
         IF(hitSomething(), [
           set('TMP', N(0)),
           until(or(noHit(), gt(V('TMP'), N(5))), [cy(N(1)), change('TMP', N(1)), call(P.hit)]),
           IF(hitSomething(), [cy(neg(V('TMP'))), turnL(V('W')), set('W', N(0))])
         ])
-      ])
+      ])])
     ]);
 
     // とうろく：みんなのリストに自分の欄を作る（使われていない欄があれば使う）
@@ -658,7 +701,7 @@
         set('OX', N(+c.ox || 0)), set('OY', N(+c.oy || 0)), stopThis()
       ]));
     });
-    def(P.pick, pickBody.concat([set('SHAPE', V('DS')), set('BW', V('DW')), set('BH', V('DH')), set('OX', N(0)), set('OY', N(0))]));
+    def(P.pick, [set('HROT', N(HROT ? 1 : 0))].concat(pickBody, [set('SHAPE', V('DS')), set('BW', V('DW')), set('BH', V('DH')), set('OX', N(0)), set('OY', N(0))]));
     def(P.jump, [call(P.wake), IF(gt(V('GROUND'), N(0)), [set('VY', A('強さ')), set('GROUND', N(0))])]);
     def(P.setV, [call(P.wake), set('VX', A('x')), set('VY', A('y'))]);
     def(P.push, [call(P.wake), change('VX', A('x')), change('VY', A('y'))]);
@@ -845,7 +888,7 @@
     return { blocks, tops, topInfo, vars: Object.values(VARS).filter((v) => used.has(v)), allVars: Object.values(VARS), list: usesList ? LIST : null, procInfo, mask: split.mask, terrain: split.terrain };
   }
 
-  const api = { VERSION: 2, VARS, LIST, STRIDE, F, P, PUBLIC, LEGACY, RENAMED, PUBLIC_VARS: Object.values(RENAMED), compile, SUB, SLEEP_AT, splitTargets };
+  const api = { VERSION: 2, EDGE, VARS, LIST, STRIDE, F, P, PUBLIC, LEGACY, RENAMED, PUBLIC_VARS: Object.values(RENAMED), compile, SUB, SLEEP_AT, splitTargets };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BaiPhysics = api;
 })(typeof window !== 'undefined' ? window : globalThis);

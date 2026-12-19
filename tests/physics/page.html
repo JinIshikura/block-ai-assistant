@@ -48,7 +48,7 @@ async function runScenario(sc) {
     const [w, h] = SIZE[s.svg];
     targets.push({ isStage: false, name: s.name, variables: {}, lists: {}, broadcasts: {}, blocks: {}, comments: {}, currentCostume: 0,
       costumes: [{ name: s.svg, assetId: MD5[s.svg], md5ext: MD5[s.svg] + '.svg', dataFormat: 'svg', rotationCenterX: s.cx ?? w / 2, rotationCenterY: s.cy ?? h / 2 }],
-      sounds: [], volume: 100, layerOrder: i + 1, visible: true, x: s.x, y: s.y, size: s.size || 100, direction: s.dir ?? 90, draggable: false, rotationStyle: 'all around' });
+      sounds: [], volume: 100, layerOrder: i + 1, visible: true, x: s.x, y: s.y, size: s.size || 100, direction: s.dir ?? 90, draggable: false, rotationStyle: s.style || 'all around' });
   });
   const project = { targets, monitors: [], extensions: [], meta: { semver: '3.0.0', vm: '0.2.0', agent: '' } };
   console.log('load start');
@@ -67,11 +67,12 @@ async function runScenario(sc) {
   for (const s of sc.sprites) {
     if (!s.physics) continue;
     const t = vm.runtime.getSpriteTargetByName(s.name);
-    const flags = { rotate: !!s.physics.settings.rotate, interact: s.physics.interact ?? interacts(s) };
+    const flags = { rotate: !!s.physics.settings.rotate, interact: s.physics.interact ?? interacts(s), rotStyle: s.style || 'all around' };
     // 物理スプライトの相手には physics をつける（形で計算する相手）。大きさと形は絵から
     const tg2 = s.physics.targets.map((tg) => (tg.type === 'sprite' ? Object.assign({}, tg, { physics: physNames.has(tg.name) }) : tg));
     const [sw, sh] = SIZE[s.svg];
-    const settings = Object.assign({ width: s.svg === 'ball' ? 38 : sw, height: s.svg === 'ball' ? 38 : sh, shape: s.svg === 'ball' ? 'circle' : 'box' }, s.physics.settings);
+    // 前からのテストは「当たり判定は絵といっしょに回る」（hitRotate）。新しいテストは settings で変える
+    const settings = Object.assign({ width: s.svg === 'ball' ? 38 : sw, height: s.svg === 'ball' ? 38 : sh, shape: s.svg === 'ball' ? 'circle' : 'box', hitRotate: true }, s.physics.settings);
     s.physics = Object.assign({}, s.physics, { targets: tg2, settings });
     const probe = BaiPhysics.compile(Object.assign({ spriteName: s.name, targets: s.physics.targets, settings: s.physics.settings, varId: () => 'x', listId: () => 'physlist' }, flags));
     const ids = {};
