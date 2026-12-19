@@ -46,7 +46,9 @@
     function expr(e, parent, kind) {
       // 返り値：sb3 の input の形
       if (typeof e === 'number' || typeof e === 'string') {
-        const sid = shadowFor(e, (kind && typeof kind === 'object') ? 'text' : (kind || (typeof e === 'number' ? 'num' : 'text')));
+        const sid = (kind && typeof kind === 'object')
+          ? shadowFor(null, { op: kind.op, f: { [Object.keys(kind.f)[0]]: String(e) } })
+          : shadowFor(e, kind || (typeof e === 'number' ? 'num' : 'text'));
         blocks[sid].parent = parent;
         return [1, sid];
       }
@@ -585,6 +587,7 @@
         if (v[1]) fields[k].id = v[1];
         if (k === 'VARIABLE') fields[k].variableType = '';
         if (k === 'LIST') fields[k].variableType = 'list';
+        if (k === 'BROADCAST_OPTION') fields[k].variableType = 'broadcast_msg';
       });
       const out = { id, opcode: b.opcode, next: b.next, parent: b.parent, inputs, fields, shadow: b.shadow, topLevel: b.topLevel };
       if (b.topLevel) { out.x = b.x; out.y = b.y; }
@@ -645,6 +648,309 @@
   }
 
   // ---------------------------------------------------------------
+  // 機能を入れる・はずす（共通）
+  //  ・定義ブロックと、旗のスクリプト（最初のブロックが「〜の じゅんび」）をまとめて入れかえる
+  //  ・設定は「機能_〜のせってい」変数（このスプライトのみ）に JSON で入れる（作品に保存される）
+  // ---------------------------------------------------------------
+  function ensureVar(target, name, type) {
+    let v = localVar(target, name, type || '');
+    if (!v) { const id = newVarId(); target.createVariable(id, name, type || ''); v = target.variables[id]; }
+    return v.id;
+  }
+  function protoOf(t, code) { return procCodes(t)[code] || null; }
+  function featureTops(t, codes) {
+    const Bk = t.blocks._blocks;
+    const set = new Set(codes);
+    const out = {};
+    t.blocks._scripts.forEach((id) => {
+      const b = Bk[id];
+      if (!b) return;
+      if (b.opcode === 'procedures_definition') {
+        const p = Bk[b.inputs.custom_block && b.inputs.custom_block.block];
+        if (p && p.mutation && set.has(p.mutation.proccode)) out[p.mutation.proccode] = id;
+      } else if (b.opcode === 'event_whenflagclicked' && b.next && Bk[b.next] && Bk[b.next].opcode === 'procedures_call' && set.has(Bk[b.next].mutation.proccode)) {
+        out['flag:' + Bk[b.next].mutation.proccode] = id;
+      }
+    });
+    return out;
+  }
+  function replaceFeature(vm, t, codes, sb3) {
+    const Bk = t.blocks._blocks;
+    const old = featureTops(t, codes);
+    const pos = {};
+    Object.entries(old).forEach(([k, id]) => { pos[k] = { x: Bk[id].x, y: Bk[id].y }; });
+    bulkDelete(t, Object.values(old));
+    if (sb3) {
+      const vmBlocks = sb3ToVm(sb3);
+      const tops = t.blocks.getScripts().map((id) => Bk[id]).filter(Boolean);
+      const right = tops.length ? Math.max(...tops.map((b) => b.x || 0)) + 600 : 400;
+      let y = 0;
+      vmBlocks.forEach((b) => {
+        if (!b.topLevel) return;
+        let key;
+        if (b.opcode === 'procedures_definition') key = vmBlocks.find((x) => x.id === b.inputs.custom_block.block).mutation.proccode;
+        else { const n = vmBlocks.find((x) => x.id === b.next); key = 'flag:' + (n && n.mutation ? n.mutation.proccode : ''); }
+        if (pos[key]) { b.x = pos[key].x; b.y = pos[key].y; } else { b.x = right + (b.x || 0); b.y = y + (b.y || 0); }
+      });
+      bulkCreate(t, vmBlocks);
+    }
+    if (vm.editingTarget === t) vm.emitWorkspaceUpdate();
+    vm.runtime.emitProjectChanged();
+  }
+  function readJSONVar(t, name, defs) {
+    const v = localVar(t, name);
+    let o = null;
+    try { o = v ? JSON.parse(v.value) : null; } catch (e) { o = null; }
+    return o ? Object.assign({}, defs, o) : null;
+  }
+  function physicsOn(t) {
+    try { const P = window.__baiPhysicsUIApi; return !!(P && P.readInfo(t).enabled); } catch (e) { return false; }
+  }
+  function spriteNames(vm, except) { return vm.runtime.targets.filter((x) => x.isOriginal && !x.isStage && x !== except).map((x) => x.getName()); }
+
+  // ---------------------------------------------------------------
+  // 敵の動き
+  // ---------------------------------------------------------------
+  const ENEMY = {
+    setup: { code: '機能_敵の じゅんび', args: [], warp: true },
+    step: { code: '機能_敵の 1コマ', args: [], warp: true },
+    stop: { code: '敵の動きを 止める', args: [], warp: true },
+    go: { code: '敵の動きを はじめる', args: [], warp: true },
+    VARS: ['機能_敵_動く', '機能_敵_もとx', '機能_敵_もとy', '機能_敵_むき', '機能_敵_vx', '機能_敵_vy', '機能_敵_前x', '機能_敵_止', '機能_敵_次', '機能_敵_dx', '機能_敵_dy', '機能_敵_きょり'],
+    SET: '機能_敵のせってい'
+  };
+  const ENEMY_DEFAULTS = { type: 'chase', target: '', speed: 3, range: 120, every: 2, power: 12 };
+  const ENEMY_TYPES = { chase: '追いかける', patrol: '行ったり来たり', random: 'ランダムに歩く', jump: 'とびはねる' };
+  const ecodes = () => [ENEMY.setup.code, ENEMY.step.code, ENEMY.stop.code, ENEMY.go.code];
+  const sqrt = (e) => ({ op: 'operator_mathop', f: { OPERATOR: 'sqrt' }, in: { NUM: e } });
+  const absE = (e) => ({ op: 'operator_mathop', f: { OPERATOR: 'abs' }, in: { NUM: e } });
+  const timerE = () => ({ op: 'sensing_timer' });
+  const randE = (a, b) => ({ op: 'operator_random', in: { FROM: a, TO: b } });
+  const pointDir = (d) => ({ op: 'motion_pointindirection', in: { DIRECTION: d }, kinds: { DIRECTION: { op: 'math_angle', f: { NUM: '90' } } } });
+  const rotStyle = (v) => ({ op: 'motion_setrotationstyle', f: { STYLE: v } });
+  const changeX = (e) => ({ op: 'motion_changexby', in: { DX: e }, kinds: { DX: 'num' } });
+  const changeY = (e) => ({ op: 'motion_changeyby', in: { DY: e }, kinds: { DY: 'num' } });
+  const setY = (e) => ({ op: 'motion_sety', in: { Y: e } });
+  const ofXY = (prop, name) => B.of(prop, name);
+  const touchingEdge = () => ({ op: 'sensing_touchingobject', in: { TOUCHINGOBJECTMENU: { op: 'sensing_touchingobjectmenu', shadow: true, f: { TOUCHINGOBJECTMENU: '_edge_' } } } });
+  const touchingSprite = (n) => ({ op: 'sensing_touchingobject', in: { TOUCHINGOBJECTMENU: { op: 'sensing_touchingobjectmenu', shadow: true, f: { TOUCHINGOBJECTMENU: n } } } });
+
+  function enemyBlocks(t, st, ids) {
+    const bl = Builder(ids.vars, {});
+    const V = (n) => ({ v: n });
+    const phys = !!st.physics;
+    const sp = Number(st.speed) || 3;
+    const PVX = '🤖物理_速さx';
+    // 横に動く（物理なら速さを決める。物理がなければ、そのまま動く）
+    const moveX = (e) => (phys ? B.set(PVX, e) : changeX(e));
+    const face = [B.IF(B.gt(V('機能_敵_むき'), 0), [pointDir(90)]), B.IF(B.lt(V('機能_敵_むき'), 0), [pointDir(-90)])];
+    let body = [];
+    if (st.type === 'chase' && st.target) {
+      body = [
+        B.set('機能_敵_dx', B.sub(ofXY('x position', st.target), B.xpos())),
+        B.set('機能_敵_dy', B.sub(ofXY('y position', st.target), B.ypos())),
+        B.set('機能_敵_きょり', sqrt(B.add(B.mul(V('機能_敵_dx'), V('機能_敵_dx')), B.mul(V('機能_敵_dy'), V('機能_敵_dy'))))),
+        B.IF(B.gt(absE(V('機能_敵_dx')), 3), [B.set('機能_敵_むき', B.div(V('機能_敵_dx'), absE(V('機能_敵_dx'))))])
+      ].concat(face, phys
+        ? [B.IFELSE(B.gt(absE(V('機能_敵_dx')), 3), [moveX(B.mul(V('機能_敵_むき'), sp))], [moveX(0)])]
+        : [B.IF(B.gt(V('機能_敵_きょり'), sp), [changeX(B.mul(sp, B.div(V('機能_敵_dx'), V('機能_敵_きょり')))), changeY(B.mul(sp, B.div(V('機能_敵_dy'), V('機能_敵_きょり'))))])]);
+    } else if (st.type === 'patrol') {
+      const R = Number(st.range) || 120;
+      body = [
+        B.IF(B.or(B.and(B.gt(B.xpos(), B.add(V('機能_敵_もとx'), R)), B.gt(V('機能_敵_むき'), 0)), B.and(B.lt(B.xpos(), B.sub(V('機能_敵_もとx'), R)), B.lt(V('機能_敵_むき'), 0))), [B.set('機能_敵_むき', B.sub(0, V('機能_敵_むき')))]),
+        // かべで止まったら、向きを変える
+        B.IFELSE(B.lt(absE(B.sub(B.xpos(), V('機能_敵_前x'))), 0.2), [B.change('機能_敵_止', 1)], [B.set('機能_敵_止', 0)]),
+        B.IF(B.gt(V('機能_敵_止'), 5), [B.set('機能_敵_むき', B.sub(0, V('機能_敵_むき'))), B.set('機能_敵_止', 0)]),
+        B.set('機能_敵_前x', B.xpos())
+      ].concat(face, [moveX(B.mul(V('機能_敵_むき'), sp))]);
+    } else if (st.type === 'random') {
+      const turn = phys
+        ? [B.set('機能_敵_むき', B.sub(B.mul(randE(0, 1), 2), 1))]
+        : [B.set('機能_敵_vx', randE(-10, 10)), B.set('機能_敵_vy', randE(-10, 10)),
+          B.set('機能_敵_きょり', sqrt(B.add(B.mul(V('機能_敵_vx'), V('機能_敵_vx')), B.mul(V('機能_敵_vy'), V('機能_敵_vy'))))),
+          B.IF(B.gt(V('機能_敵_きょり'), 0), [B.set('機能_敵_vx', B.mul(sp, B.div(V('機能_敵_vx'), V('機能_敵_きょり')))), B.set('機能_敵_vy', B.mul(sp, B.div(V('機能_敵_vy'), V('機能_敵_きょり'))))]),
+          B.set('機能_敵_むき', V('機能_敵_vx'))];
+      body = [
+        B.IF(B.gt(timerE(), V('機能_敵_次')), turn.concat([B.set('機能_敵_次', B.add(timerE(), randE(1, 2.5)))])),
+        B.IF(touchingEdge(), phys ? [B.set('機能_敵_むき', B.sub(0, V('機能_敵_むき')))] : [B.set('機能_敵_vx', B.sub(0, V('機能_敵_vx'))), B.set('機能_敵_vy', B.sub(0, V('機能_敵_vy'))), B.set('機能_敵_むき', V('機能_敵_vx')), changeX(B.mul(V('機能_敵_vx'), 2)), changeY(B.mul(V('機能_敵_vy'), 2))])
+      ].concat(face, phys ? [moveX(B.mul(V('機能_敵_むき'), sp))] : [changeX(V('機能_敵_vx')), changeY(V('機能_敵_vy'))]);
+    } else if (st.type === 'jump') {
+      const every = Number(st.every) || 2;
+      const pw = Number(st.power) || 12;
+      const jp = phys && protoOf(t, '物理でジャンプ %s');
+      if (jp) {
+        const argIds = JSON.parse(jp.mutation.argumentids);
+        body = [B.IF(B.gt(timerE(), V('機能_敵_次')), [
+          { op: 'procedures_call', in: { [argIds[0]]: pw }, kinds: { [argIds[0]]: 'text' }, mut: { proccode: '物理でジャンプ %s', argumentids: jp.mutation.argumentids, warp: jp.mutation.warp || 'false' } },
+          B.set('機能_敵_次', B.add(timerE(), every))
+        ])];
+      } else {
+        body = [
+          B.IF(B.and(B.gt(timerE(), V('機能_敵_次')), B.not(B.gt(B.ypos(), B.add(V('機能_敵_もとy'), 0.5)))), [B.set('機能_敵_vy', pw), B.set('機能_敵_次', B.add(timerE(), every))]),
+          changeY(V('機能_敵_vy')),
+          B.change('機能_敵_vy', -1),
+          B.IF(B.lt(B.ypos(), V('機能_敵_もとy')), [setY(V('機能_敵_もとy')), B.set('機能_敵_vy', 0)])
+        ];
+      }
+    }
+    bl.define(ENEMY.setup, [
+      B.set('機能_敵_動く', 1), B.set('機能_敵_もとx', B.xpos()), B.set('機能_敵_もとy', B.ypos()), B.set('機能_敵_むき', 1),
+      B.set('機能_敵_vx', 0), B.set('機能_敵_vy', 0), B.set('機能_敵_前x', B.xpos()), B.set('機能_敵_止', 0), B.set('機能_敵_次', B.add(timerE(), 1))
+    ].concat(phys ? [] : [rotStyle('left-right')]), 0, 300);
+    bl.define(ENEMY.step, [B.IF(B.eq(V('機能_敵_動く'), 1), body)], 0, 600);
+    bl.define(ENEMY.stop, [B.set('機能_敵_動く', 0)].concat(phys ? [B.set(PVX, 0)] : []), 0, 900);
+    bl.define(ENEMY.go, [B.set('機能_敵_動く', 1)], 0, 1000);
+    bl.script(B.flag(), [callP(ENEMY.setup, []), B.forever([callP(ENEMY.step, [])])], 0, 0);
+    return bl.blocks;
+  }
+  function installEnemy(vm, t, st) {
+    st = Object.assign({}, ENEMY_DEFAULTS, st || {});
+    st.physics = physicsOn(t);
+    if (st.type === 'chase' && !st.target) st.target = spriteNames(vm, t)[0] || '';
+    const vars = {};
+    ENEMY.VARS.concat([ENEMY.SET]).forEach((n) => { vars[n] = ensureVar(t, n); });
+    if (st.physics) { const pv = localVar(t, '🤖物理_速さx'); if (pv) vars['🤖物理_速さx'] = pv.id; else st.physics = false; }
+    localVar(t, ENEMY.SET).value = JSON.stringify(st);
+    replaceFeature(vm, t, ecodes(), enemyBlocks(t, st, { vars }));
+    return st;
+  }
+  function removeEnemy(vm, t) {
+    replaceFeature(vm, t, ecodes(), null);
+    ENEMY.VARS.concat([ENEMY.SET]).forEach((n) => { const v = localVar(t, n); if (v) t.deleteVariable(v.id); });
+  }
+  const enemySettings = (t) => readJSONVar(t, ENEMY.SET, ENEMY_DEFAULTS);
+  const hasEnemy = (t) => !!protoOf(t, ENEMY.step.code);
+
+  // ---------------------------------------------------------------
+  // ライフ・HPバー
+  // ---------------------------------------------------------------
+  const HP = {
+    setup: { code: '機能_HPの じゅんび', args: [], warp: true },
+    step: { code: '機能_HPの 1コマ', args: [], warp: true },
+    down: { code: 'HPを %s へらす', args: [{ name: 'いくつ', id: 'baiHpDown' }], warp: true },
+    up: { code: 'HPを %s ふやす', args: [{ name: 'いくつ', id: 'baiHpUp' }], warp: true },
+    hit: { code: '機能_HPが へる %s', args: [{ name: 'いくつ', id: 'baiHpHit' }], warp: true },
+    VAR: '🤖HP', MAX: '🤖HPのさいだい', MUTEKI: '機能_HP_むてき', SET: '機能_HPのせってい', MSG: 'ゲームオーバー', LOCAL: ['機能_HP_x', '機能_HP_y', '機能_HP_あたり'],
+    BAR: { code: '機能_HPバーの 1コマ', args: [], warp: true }
+  };
+  const HP_DEFAULTS = { max: 5, enemies: [], muteki: 1, onZero: 'stop', bar: 'above' };
+  const hcodes = () => [HP.setup.code, HP.step.code, HP.down.code, HP.up.code, HP.hit.code];
+  const BAR_STEPS = 20;
+
+  function hpBlocks(t, st, ids) {
+    const bl = Builder(ids.vars, {});
+    const V = (n) => ({ v: n });
+    const frames = Math.round((Number(st.muteki) || 0) * 30);
+    const enemies = (st.enemies || []).filter(Boolean);
+    const touchAny = enemies.map(touchingSprite).reduce((a, b) => (a ? B.or(a, b) : b), null);
+    const bcast = { op: 'event_broadcast', in: { BROADCAST_INPUT: { op: 'event_broadcast_menu', shadow: true, f: { BROADCAST_OPTION: HP.MSG } } } };
+    bl.define(HP.setup, [B.set(HP.MAX, Number(st.max) || 5), B.set(HP.VAR, V(HP.MAX)), B.set(HP.MUTEKI, 0), { op: 'looks_seteffectto', f: { EFFECT: 'GHOST' }, in: { VALUE: 0 }, kinds: { VALUE: 'num' } }], 0, 300);
+    bl.define(HP.step, [
+      B.IFELSE(B.gt(V(HP.MUTEKI), 0), [
+        B.change(HP.MUTEKI, -1),
+        B.IFELSE(B.and(B.gt(V(HP.MUTEKI), 0), B.lt({ op: 'operator_mod', in: { NUM1: V(HP.MUTEKI), NUM2: 6 } }, 3)), [{ op: 'looks_seteffectto', f: { EFFECT: 'GHOST' }, in: { VALUE: 70 }, kinds: { VALUE: 'num' } }], [{ op: 'looks_seteffectto', f: { EFFECT: 'GHOST' }, in: { VALUE: 0 }, kinds: { VALUE: 'num' } }])
+      ], touchAny ? [
+        // 物理で押し合うと重ならないので、まわり 2 ピクセルも しらべる（同じコマの中でもどすので、見た目は変わらない）
+        B.set('機能_HP_x', B.xpos()), B.set('機能_HP_y', B.ypos()), B.set('機能_HP_あたり', 0),
+        B.IF(touchAny, [B.set('機能_HP_あたり', 1)]),
+        ...[[2, 0], [-2, 0], [0, -2], [0, 2]].map(([dx, dy]) => B.IF(B.eq(V('機能_HP_あたり'), 0), [B.gotoXY(B.add(V('機能_HP_x'), dx), B.add(V('機能_HP_y'), dy)), B.IF(touchAny, [B.set('機能_HP_あたり', 1)])])),
+        B.gotoXY(V('機能_HP_x'), V('機能_HP_y')),
+        B.IF(B.eq(V('機能_HP_あたり'), 1), [callP(HP.hit, [1])])
+      ] : [])
+    ], 0, 600);
+    // へる（ぶつかったとき）：むてきのあいだは へらない
+    bl.define(HP.hit, [
+      B.IF(B.gt(V(HP.MUTEKI), 0), [B.stopThis()]),
+      B.IF(B.lt(V(HP.VAR), 1), [B.stopThis()]),
+      B.change(HP.VAR, B.sub(0, { a: 'いくつ' })),
+      B.IF(B.lt(V(HP.VAR), 0), [B.set(HP.VAR, 0)]),
+      B.set(HP.MUTEKI, frames),
+      B.IF(B.lt(V(HP.VAR), 0.5), [bcast].concat(st.onZero === 'stop' ? [{ op: 'control_wait', in: { DURATION: 0.1 } }, { op: 'control_stop', f: { STOP_OPTION: 'all' }, mut: { hasnext: 'false' } }] : []))
+    ], 0, 900);
+    bl.define(HP.down, [B.set(HP.MUTEKI, 0), callP(HP.hit, [{ a: 'いくつ' }])], 0, 1300);
+    bl.define(HP.up, [B.change(HP.VAR, { a: 'いくつ' }), B.IF(B.gt(V(HP.VAR), V(HP.MAX)), [B.set(HP.VAR, V(HP.MAX))])], 0, 1450);
+    bl.script(B.flag(), [callP(HP.setup, []), B.forever([callP(HP.step, [])])], 0, 0);
+    return bl.blocks;
+  }
+  // HPバーのスプライトのブロック
+  function barBlocks(st, ids, player) {
+    const bl = Builder(ids.vars, {});
+    const V = (n) => ({ v: n });
+    const follow = st.bar === 'above';
+    bl.define(HP.BAR, [
+      B.costumeTo(B.join('HP', { op: 'operator_round', in: { NUM: B.mul(B.div(V(HP.VAR), V(HP.MAX)), BAR_STEPS) } })),
+    ].concat(follow ? [B.gotoXY(B.of('x position', player), B.add(B.of('y position', player), 40))] : []), 0, 300);
+    bl.script(B.flag(), [callP(HP.BAR, []), { op: 'looks_gotofrontback', f: { FRONT_BACK: 'front' } }, B.show(), B.forever([callP(HP.BAR, [])])], 0, 0);
+    return bl.blocks;
+  }
+  function barCanvas(k) {
+    const W = 120, H = 20;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    const rr = (x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
+    rr(1, 1, W - 2, H - 2, 8); c.fillStyle = '#ffffff'; c.fill(); c.lineWidth = 2; c.strokeStyle = '#333333'; c.stroke();
+    const f = k / BAR_STEPS;
+    if (f > 0) {
+      rr(4, 4, Math.max(8, (W - 8) * f), H - 8, 5);
+      c.fillStyle = f > 0.5 ? '#43a047' : f > 0.25 ? '#fdd835' : '#e53935';
+      c.fill();
+    }
+    return cv;
+  }
+  async function makeBarSprite(vm, st, player) {
+    const names = new Set(spriteNames(vm));
+    let name = 'HPバー';
+    for (let i = 2; names.has(name); i++) name = 'HPバー' + i;
+    const files = [];
+    const costumes = [];
+    for (let k = 0; k <= BAR_STEPS; k++) {
+      const png = await canvasPng(barCanvas(k));
+      const id = md5(png);
+      if (!files.some((f) => f.name === id + '.png')) files.push({ name: id + '.png', data: png });
+      costumes.push({ name: 'HP' + k, bitmapResolution: 2, dataFormat: 'png', assetId: id, md5ext: id + '.png', rotationCenterX: 60, rotationCenterY: 10 });
+    }
+    const stage = vm.runtime.getTargetForStage();
+    const vars = { [HP.VAR]: ensureVar(stage, HP.VAR), [HP.MAX]: ensureVar(stage, HP.MAX) };
+    const blocks = barBlocks(st, { vars }, player);
+    const sprite = { isStage: false, name, variables: {}, lists: {}, broadcasts: {}, blocks, comments: {}, currentCostume: BAR_STEPS, costumes, sounds: [], volume: 100, visible: true, x: -170, y: 160, size: 100, direction: 90, draggable: false, rotationStyle: "don't rotate" };
+    files.unshift({ name: 'sprite.json', data: JSON.stringify(sprite) });
+    await vm.addSprite(zip(files).buffer);
+    return vm.runtime.targets.find((x) => x.isOriginal && x.getName() === name);
+  }
+  function findBar(vm) {
+    return vm.runtime.targets.find((x) => x.isOriginal && !x.isStage && protoOf(x, HP.BAR.code));
+  }
+  async function installHP(vm, t, st) {
+    st = Object.assign({}, HP_DEFAULTS, st || {});
+    const stage = vm.runtime.getTargetForStage();
+    const vars = { [HP.VAR]: ensureVar(stage, HP.VAR), [HP.MAX]: ensureVar(stage, HP.MAX), [HP.MUTEKI]: ensureVar(t, HP.MUTEKI), [HP.SET]: ensureVar(t, HP.SET) };
+    HP.LOCAL.forEach((n) => { vars[n] = ensureVar(t, n); });
+    // ゲームオーバーの合図
+    if (!Object.values(stage.variables).some((v) => v.type === 'broadcast_msg' && v.name === HP.MSG)) stage.createVariable(newVarId(), HP.MSG, 'broadcast_msg');
+    localVar(t, HP.SET).value = JSON.stringify(st);
+    const sb3 = hpBlocks(t, st, { vars });
+    // 合図のメニューに id を入れる
+    const msg = Object.values(stage.variables).find((v) => v.type === 'broadcast_msg' && v.name === HP.MSG);
+    Object.values(sb3).forEach((b) => { if (b.opcode === 'event_broadcast_menu') b.fields.BROADCAST_OPTION = [HP.MSG, msg.id]; });
+    replaceFeature(vm, t, hcodes(), sb3);
+    // HPバーのスプライト（なければ作る。あれば、場所の設定を入れなおす）
+    let bar = findBar(vm);
+    if (!bar) bar = await makeBarSprite(vm, st, t.getName());
+    else replaceFeature(vm, bar, [HP.BAR.code], barBlocks(st, { vars: { [HP.VAR]: vars[HP.VAR], [HP.MAX]: vars[HP.MAX] } }, t.getName()));
+    if (VM && VM.editingTarget !== t && vm === VM) vm.setEditingTarget(t.id);
+    return st;
+  }
+  function removeHP(vm, t) {
+    replaceFeature(vm, t, hcodes(), null);
+    [HP.MUTEKI, HP.SET].concat(HP.LOCAL).forEach((n) => { const v = localVar(t, n); if (v) t.deleteVariable(v.id); });
+    const bar = findBar(vm);
+    if (bar) vm.deleteSprite(bar.id);
+  }
+  const hpSettings = (t) => readJSONVar(t, HP.SET, HP_DEFAULTS);
+  const hasHP = (t) => !!protoOf(t, HP.step.code);
+
+  // ---------------------------------------------------------------
   // 画面：物理の行に「＋ 機能」ボタン
   // ---------------------------------------------------------------
   const CSS = `
@@ -689,8 +995,9 @@
       pop.appendChild(el('button', { class: 'bai-add-item', type: 'button', onclick: () => openTextSettings(anchor, t) }, [el('span', { text: 'Aあ' }), el('span', {}, [document.createTextNode('文字の設定'), el('small', { text: '字の形・色・ふち・そろえ・使う漢字' })])]));
     }
     pop.appendChild(el('button', { class: 'bai-add-item', type: 'button', onclick: () => doCreateText(anchor) }, [el('span', { text: 'Aあ' }), el('span', {}, [document.createTextNode('文字・数字の表示'), el('small', { text: '新しい「文字」スプライトを作る。「文字を出す」ブロックで表示' })])]));
-    pop.appendChild(el('button', { class: 'bai-add-item', type: 'button', disabled: true }, [el('span', { text: '♥' }), el('span', {}, [document.createTextNode('ライフ・HPバー'), el('small', { text: 'じゅんび中' })])]));
-    pop.appendChild(el('button', { class: 'bai-add-item', type: 'button', disabled: true }, [el('span', { text: '👾' }), el('span', {}, [document.createTextNode('敵の動き'), el('small', { text: 'じゅんび中' })])]));
+    const nm = t ? t.getName() : '';
+    pop.appendChild(el('button', { class: 'bai-add-item', type: 'button', disabled: !t, onclick: () => openHP(anchor, t) }, [el('span', { text: '♥' }), el('span', {}, [document.createTextNode('ライフ・HPバー' + (t && hasHP(t) ? '（入っています）' : '')), el('small', { text: '「' + nm + '」にライフをつける。敵にふれるとへる' })])]));
+    pop.appendChild(el('button', { class: 'bai-add-item', type: 'button', disabled: !t, onclick: () => openEnemy(anchor, t) }, [el('span', { text: '👾' }), el('span', {}, [document.createTextNode('敵の動き' + (t && hasEnemy(t) ? '（入っています）' : '')), el('small', { text: '「' + nm + '」を敵として動かす' })])]));
     document.body.appendChild(pop);
     place(anchor);
   }
@@ -744,6 +1051,84 @@
     place(anchor);
   }
 
+  // ---- 敵の動きの設定 ----
+  function openEnemy(anchor, t) {
+    closePop();
+    const had = hasEnemy(t);
+    const st = Object.assign({}, ENEMY_DEFAULTS, enemySettings(t) || {});
+    const others = spriteNames(VM, t);
+    if (!st.target || others.indexOf(st.target) < 0) st.target = others[0] || '';
+    pop = el('div', { class: 'bai-add-pop', role: 'dialog' });
+    const chips = (key, entries) => el('div', { class: 'bai-add-chips' }, entries.map(([v, label]) => el('button', { class: 'bai-add-chip' + (String(st[key]) === String(v) ? ' on' : ''), type: 'button', 'data-k': key, 'data-v': String(v), text: label, onclick: () => { st[key] = v; refresh(); } })));
+    const num = (key, min, max, stepv) => { const i = el('input', { type: 'number', min, max, step: stepv || 1, value: st[key], style: 'width:70px;padding:3px 6px;border:1px solid #d0d7e2;border-radius:6px' }); i.addEventListener('input', () => { st[key] = Number(i.value); }); return i; };
+    const secTarget = el('div', { class: 'bai-add-sec', 'data-for': 'chase' }, [el('b', { text: 'だれを追いかける？' }), others.length ? chips('target', others.map((n) => [n, n])) : el('div', { class: 'bai-add-note', text: 'ほかのスプライトがありません' })]);
+    const secRange = el('div', { class: 'bai-add-sec', 'data-for': 'patrol' }, [el('b', { text: '動くはば（左右に）' }), num('range', 10, 400, 10)]);
+    const secJump = el('div', { class: 'bai-add-sec', 'data-for': 'jump' }, [el('b', { text: 'とぶ間かく（秒）・強さ' }), num('every', 0.3, 10, 0.1), document.createTextNode('　'), num('power', 1, 30)]);
+    const busy = el('div', { class: 'bai-add-busy' });
+    const go = el('button', { class: 'bai-add-go', type: 'button', text: had ? 'この設定で作り直す' : '敵の動きを入れる', onclick: () => {
+      try { const r = installEnemy(VM, t, st); busy.textContent = 'できました（緑の旗で動きます）' + (r.physics ? '。物理で動きます' : ''); go.textContent = 'この設定で作り直す'; } catch (e) { busy.textContent = '入れられませんでした'; if (window.console) console.warn(e); }
+    } });
+    const rm = had ? el('button', { class: 'bai-add-chip', type: 'button', text: 'はずす', style: 'margin-left:8px', onclick: () => { removeEnemy(VM, t); closePop(); toast('敵の動きをはずしました'); } }) : null;
+    pop.append(
+      el('h4', {}, [el('span', { text: '敵の動き　' + t.getName() }), el('button', { class: 'bai-x', type: 'button', 'aria-label': 'とじる', text: '×', onclick: closePop })]),
+      el('div', { class: 'bai-add-sec' }, [el('b', { text: '動き方' }), chips('type', Object.entries(ENEMY_TYPES))]),
+      secTarget, secRange, secJump,
+      el('div', { class: 'bai-add-sec' }, [el('b', { text: 'はやさ' }), num('speed', 0.5, 20, 0.5)]),
+      el('div', { class: 'bai-add-note', text: physicsOn(t) ? 'このスプライトは物理（重力）が入っているので、横の速さで動きます（とびはねるは「物理でジャンプ」）。' : '物理（重力）を入れると、地面の上を歩く敵になります。' }),
+      el('div', {}, [go, rm].filter(Boolean)), busy);
+    function refresh() {
+      pop.querySelectorAll('[data-k]').forEach((b) => b.classList.toggle('on', String(st[b.getAttribute('data-k')]) === b.getAttribute('data-v')));
+      pop.querySelectorAll('[data-for]').forEach((sec) => { sec.style.display = sec.getAttribute('data-for') === st.type ? '' : 'none'; });
+    }
+    document.body.appendChild(pop);
+    refresh();
+    place(anchor);
+  }
+
+  // ---- ライフ・HPバーの設定 ----
+  function openHP(anchor, t) {
+    closePop();
+    const had = hasHP(t);
+    const st = Object.assign({}, HP_DEFAULTS, hpSettings(t) || {});
+    const others = spriteNames(VM, t).filter((n) => !(findBar(VM) && findBar(VM).getName() === n));
+    if (!had) st.enemies = others.filter((n) => { const x = VM.runtime.targets.find((y) => y.isOriginal && y.getName() === n); return x && hasEnemy(x); });
+    pop = el('div', { class: 'bai-add-pop', role: 'dialog' });
+    const chips = (key, entries) => el('div', { class: 'bai-add-chips' }, entries.map(([v, label]) => el('button', { class: 'bai-add-chip' + (String(st[key]) === String(v) ? ' on' : ''), type: 'button', 'data-k': key, 'data-v': String(v), text: label, onclick: () => { st[key] = v; refresh(); } })));
+    const num = (key, min, max, stepv) => { const i = el('input', { type: 'number', min, max, step: stepv || 1, value: st[key], style: 'width:70px;padding:3px 6px;border:1px solid #d0d7e2;border-radius:6px' }); i.addEventListener('input', () => { st[key] = Number(i.value); }); return i; };
+    const enemyChips = el('div', { class: 'bai-add-chips' }, others.map((n) => el('button', { class: 'bai-add-chip' + (st.enemies.indexOf(n) >= 0 ? ' on' : ''), type: 'button', 'data-e': n, text: n, onclick: (ev) => {
+      const i = st.enemies.indexOf(n);
+      if (i >= 0) st.enemies.splice(i, 1); else st.enemies.push(n);
+      ev.currentTarget.classList.toggle('on', i < 0);
+    } })));
+    const busy = el('div', { class: 'bai-add-busy' });
+    const go = el('button', { class: 'bai-add-go', type: 'button', text: had ? 'この設定で作り直す' : 'ライフを入れる', onclick: async () => {
+      busy.textContent = '作っています…';
+      try { await installHP(VM, t, st); busy.textContent = 'できました。変数「🤖HP」と、「HPバー」スプライトができました'; go.textContent = 'この設定で作り直す'; } catch (e) { busy.textContent = '入れられませんでした'; if (window.console) console.warn(e); }
+    } });
+    const rm = had ? el('button', { class: 'bai-add-chip', type: 'button', text: 'はずす', style: 'margin-left:8px', onclick: () => { removeHP(VM, t); closePop(); toast('ライフをはずしました'); } }) : null;
+    pop.append(
+      el('h4', {}, [el('span', { text: 'ライフ・HPバー　' + t.getName() }), el('button', { class: 'bai-x', type: 'button', 'aria-label': 'とじる', text: '×', onclick: closePop })]),
+      el('div', { class: 'bai-add-sec' }, [el('b', { text: 'さいだいのHP' }), num('max', 1, 100)]),
+      el('div', { class: 'bai-add-sec' }, [el('b', { text: 'ふれると 1 へる相手' }), others.length ? enemyChips : el('div', { class: 'bai-add-note', text: 'ほかのスプライトがありません' })]),
+      el('div', { class: 'bai-add-sec' }, [el('b', { text: 'へったあと、むてきの時間（秒）' }), num('muteki', 0, 10, 0.5)]),
+      el('div', { class: 'bai-add-sec' }, [el('b', { text: 'HPが0になったら' }), chips('onZero', [['stop', '「ゲームオーバー」を送って止める'], ['msg', '「ゲームオーバー」を送るだけ']])]),
+      el('div', { class: 'bai-add-sec' }, [el('b', { text: 'HPバーの場所' }), chips('bar', [['above', 'キャラの上'], ['fixed', '置いた場所（左上など）']])]),
+      el('div', { class: 'bai-add-note', text: '「HPを ( ) へらす」「HPを ( ) ふやす」ブロックも使えます。' }),
+      el('div', {}, [go, rm].filter(Boolean)), busy);
+    function refresh() { pop.querySelectorAll('[data-k]').forEach((b) => b.classList.toggle('on', String(st[b.getAttribute('data-k')]) === b.getAttribute('data-v'))); }
+    document.body.appendChild(pop);
+    place(anchor);
+  }
+
+  // 物理を入れた・はずしたら、敵の動きを作り直す（動き方が変わるので）
+  function syncEnemies(vm) {
+    vm.runtime.targets.forEach((t) => {
+      if (!t.isOriginal || t.isStage || !hasEnemy(t)) return;
+      const st = enemySettings(t);
+      if (st && !!st.physics !== physicsOn(t)) { try { installEnemy(vm, t, st); } catch (e) { /* noop */ } }
+    });
+  }
+
   function ensureButton() {
     const row = document.querySelector('.bai-phys-row');
     if (!row || row.querySelector('.bai-add-btn')) return;
@@ -764,7 +1149,7 @@
     ensureButton();
     document.addEventListener('mousedown', (ev) => { if (pop && !pop.contains(ev.target) && !(ev.target.closest && ev.target.closest('.bai-add-btn'))) closePop(); }, true);
     let q = false;
-    vm.on('targetsUpdate', () => { if (q) return; q = true; setTimeout(() => { q = false; try { fixTextNames(vm); } catch (e) { /* noop */ } }, 50); });
+    vm.on('targetsUpdate', () => { if (q) return; q = true; setTimeout(() => { q = false; try { fixTextNames(vm); } catch (e) { /* noop */ } try { if (!vm.runtime.threads.length) syncEnemies(vm); } catch (e) { /* noop */ } }, 50); });
     vm.on('PROJECT_RUN_STOP', () => { try { onStop(vm); } catch (e) { /* noop */ } });
     // 文字スプライトに新しい漢字などを書いたら、その文字のコスチュームを足す
     let tm = null;
@@ -780,7 +1165,7 @@
     });
   }
 
-  window.__baiAddons = { init, createTextSprite, addMissingGlyphs, usedChars, rebuildText, isTextSprite, textSettings, charList, renderGlyph, zip, md5, crc32, textBlocks, sb3ToVm, fixTextNames, onStop, openMenu, openTextSettings, TXT };
+  window.__baiAddons = { __barBlocks: barBlocks, openHP, openEnemy, syncEnemies, installEnemy, removeEnemy, enemySettings, hasEnemy, installHP, removeHP, hpSettings, hasHP, findBar, ENEMY, HP, init, createTextSprite, addMissingGlyphs, usedChars, rebuildText, isTextSprite, textSettings, charList, renderGlyph, zip, md5, crc32, textBlocks, sb3ToVm, fixTextNames, onStop, openMenu, openTextSettings, TXT };
   if (!window.__baiAddonsNoBoot) {
     let tries = 0;
     const iv = setInterval(() => {
