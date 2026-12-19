@@ -10,3 +10,5 @@ node と jsdom、scratch-vm を使う。`learn-vm-test.js` は、課題（course
 `turbo-mixed-test.js` は、`warp` のとき（いつもの Scratch が動かすスクリプトから、コンパイルしたブロック定義を呼ぶ）の、待つ・止める・送って待つ・再帰・0.5秒をこえるループ・クローン・動かしながらの変更を確かめる。
 `perf-touch-test.mjs` は、「〜に触れた」を速く調べるしくみ（`perf.js`）が、もともとの調べ方と同じ答えになるかを、たくさんの組み合わせで確かめる。
 `physics-sim-test.mjs` は `TURBO=warp TOUCH=1` で、高速モードと速い触れた判定を入れて動かせる（`SAVE=ファイル` で記録を保存して、くらべられる）。
+
+`zenkaku-test.js` は、数字の欄の全角→半角（`public/bridge/zenkaku.js`）を確かめる（node と jsdom。`NODE_PATH` に jsdom が要る）。

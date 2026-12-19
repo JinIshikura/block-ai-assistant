@@ -360,8 +360,17 @@
   // テスト用
   window.__baiPerfLib = { installTargetsFilter, installFastTouching, installDrawSkip, loadTurbo };
 
+  // 数字の欄に全角で打っても半角に直す（/bridge/zenkaku.js）
+  function loadZenkaku() {
+    if (window.__baiZenkaku) return;
+    const s = document.createElement('script');
+    s.src = BASE + 'bridge/zenkaku.js?h=' + H;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
   function boot() {
     if (window.__baiPerfNoBoot) return;
+    try { loadZenkaku(); } catch (e) { /* noop */ }
     loadConfig().then((cfg) => {
       const settings = Object.assign({}, DEFAULTS, cfg, readLocal());
       let tries = 0;
