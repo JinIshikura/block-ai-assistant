@@ -299,7 +299,29 @@
       }
     }
     const origDraw = R.draw;
+    // とばしてよいのは、Scratch がコマごとに描くとき（runtime._step の中）だけ。
+    //  ほかから描いてすぐ写すとき（学習モードのステージ表示 stageFrame など）は、かならず描く
+    //  （WebGL は描いたあと画面に出すと中身が消えるので、とばすと真っ黒が写る）
+    let inStep = 0;
+    const rt = vm.runtime;
+    if (rt && typeof rt._step === 'function' && !rt.__baiStepWrap) {
+      rt.__baiStepWrap = true;
+      const origStep = rt._step;
+      rt._step = function () {
+        inStep++;
+        try { return origStep.apply(this, arguments); } finally { inStep--; }
+      };
+    }
     R.draw = function () {
+      if (!inStep) {
+        state.drawn++;
+        lastDraw = Date.now();
+        const r0 = origDraw.apply(this, arguments);
+        dirty = false;
+        maybe = false;
+        if (Array.isArray(this._allDrawables)) lastSnaps = takeSnaps(this._allDrawables);
+        return r0;
+      }
       const now = Date.now();
       const all = this._allDrawables;
       if (!dirty && maybe && state.settings.drawSkip) {
