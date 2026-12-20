@@ -61,8 +61,13 @@ export function makeOrder(uids, laps) {
   }
   return order;
 }
-export function points(remainMs, totalMs) {
-  return Math.max(10, Math.round((100 * Math.max(0, remainMs)) / totalMs / 10) * 10);
+// 正解の点数（1点単位）＝ 順位ボーナス ＋ 残り時間1秒ごとに1点
+//  順位ボーナス：1位30・2位20・3位15・4位10・5位から5（経過1秒ごとに1点ずつ減る）
+export const RANK_BONUS = [30, 20, 15, 10];
+export function points(remainMs, totalMs, rank) {
+  const bonus = RANK_BONUS[(rank || 1) - 1] || 5;
+  const left = Math.floor(Math.max(0, Math.min(remainMs, totalMs)) / 1000);
+  return bonus + left;
 }
 
 // ---------------------------------------------------------------- データベース
@@ -434,9 +439,12 @@ export async function onRequestPost({ request, env }) {
     const result = check(room.topic, text);
     const now = Date.now();
     if (result === 'correct') {
-      const pt = points(room.round_end - now, room.seconds * 1000);
-      if (await run(D, 'INSERT OR IGNORE INTO ok_correct (rid, round, uid, at, points) VALUES (?, ?, ?, ?, ?)', room.rid, room.round, s.id, now, pt)) {
+      if (await run(D, 'INSERT OR IGNORE INTO ok_correct (rid, round, uid, at, points) VALUES (?, ?, ?, ?, 0)', room.rid, room.round, s.id, now)) {
+        // 順位：自分より前に正解した人の数＋1（同じ時刻ならログイン順で決める）
+        const ahead = await one(D, 'SELECT COUNT(*) AS c FROM ok_correct WHERE rid = ? AND round = ? AND uid <> ? AND (at < ? OR (at = ? AND uid < ?))', room.rid, room.round, s.id, now, now, s.id);
+        const pt = points(room.round_end - now, room.seconds * 1000, (ahead ? ahead.c : 0) + 1);
         await D.batch([
+          D.prepare('UPDATE ok_correct SET points = ? WHERE rid = ? AND round = ? AND uid = ?').bind(pt, room.rid, room.round, s.id),
           D.prepare('UPDATE ok_players SET score = score + ? WHERE rid = ? AND uid = ?').bind(pt, room.rid, s.id),
           D.prepare('UPDATE ok_players SET score = score + ? WHERE rid = ? AND uid = ?').bind(DRAWER_POINTS, room.rid, room.drawer_id),
           D.prepare("INSERT INTO ok_chat (rid, round, at, uid, name, kind, text, points) VALUES (?, ?, ?, ?, ?, 'correct', ?, ?)").bind(room.rid, room.round, now, s.id, me.name, text, pt)

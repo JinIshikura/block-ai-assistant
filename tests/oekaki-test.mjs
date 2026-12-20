@@ -21,7 +21,8 @@ const kirin = { word: 'きりん', reading: 'きりん', aliases: ['麒麟', '�
 ok(check(kirin, 'キリン') === 'correct' && check(kirin, '麒麟') === 'correct' && check(kirin, 'きりんさん') === 'correct' && check(kirin, ' きりん！') === 'correct', 'カタカナ・漢字・別名・「さん」つきでも正解');
 ok(check(kirin, 'きりむ') === 'close' && check(kirin, 'きり') === 'close' && check(kirin, 'ぞう') === 'wrong', '1文字ちがいは「おしい」、ちがうものは不正解');
 ok(firstHint('きりん', 0.2) === null && firstHint('きりん', 0.6) === 'き', 'ヒントは時間の半分をすぎたら最初の1文字だけ（文字数は出さない）');
-ok(points(90000, 90000) === 100 && points(45000, 90000) === 50 && points(0, 90000) === 10, '早く当てるほど高得点（最低10点）');
+ok(points(90000, 90000, 1) === 120 && points(45000, 90000, 1) === 75 && points(44999, 90000, 1) === 74, '1位：30点＋残り1秒ごとに1点（1点単位で差がつく）');
+ok(points(60000, 90000, 2) === 80 && points(60000, 90000, 3) === 75 && points(60000, 90000, 4) === 70 && points(60000, 90000, 9) === 65 && points(0, 90000, 7) === 5, '順位ボーナス：2位20・3位15・4位10・5位から5');
 ok(ans('ショウボウシャ') === 'しょうぼうしゃ', 'ひらがなにそろえて比べる');
 
 let r = await O({ action: 'state', word: W });
@@ -106,6 +107,7 @@ r = await O({ action: 'guess', word: W, text: '麒麟' }, others[1]);
 ok(r.room.state === 'reveal' && r.room.topic === 'きりん', '全員正解で、すぐ答え発表になる');
 ok(r.answers && r.answers.length === 2 && r.answers.some((x) => x.guesses.some((g) => g.kind === 'correct' && g.text === '麒麟')) && r.answers.some((x) => x.guesses.some((g) => g.kind === 'close' && g.text === 'きりむ')), '答え発表のときは、みんなの回答（正解・おしいの中身も）が見られる');
 ok(r.ranking.find((x) => x.drawer).score === 60, '描いた人は、当ててもらえた人数ぶん点が入る');
+ok(r.ranking.find((x) => x.me).score <= p1 - 10 && r.ranking.find((x) => x.me).score % 1 === 0, '2番目に当てた人は、1位より順位ボーナスの差（10点）以上低い');
 sql('UPDATE ok_rooms SET reveal_until = ? WHERE key = ?', Date.now() - 1, W);
 r = await O({ action: 'state', word: W, opsRound: 1, opsSince: 999 }, others[1]);
 ok(r.room.round === 2 && r.room.state === 'drawing' && r.ops.length === 0 && r.room.drawer !== '', '答え発表のあと、次の人の番になる（線はまっさら）');
