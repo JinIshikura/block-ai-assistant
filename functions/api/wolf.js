@@ -13,36 +13,82 @@ const VOTE_MS = 60000;
 const CHANCE_MS = 45000;
 const GRACE = 1500;
 export const PAIRS = [
-  ['うどん', 'そば'], ['いぬ', 'ねこ'], ['コーヒー', 'こうちゃ'], ['サッカー', 'バスケットボール'], ['りんご', 'なし'], ['ピアノ', 'ギター'],
-  ['うみ', 'プール'], ['しんかんせん', 'ひこうき'], ['カレー', 'シチュー'], ['ゆき', 'あめ'], ['ペンギン', 'アザラシ'], ['えんぴつ', 'ボールペン'],
-  ['としょかん', 'ほんや'], ['ゆうえんち', 'どうぶつえん'], ['パン', 'ごはん'], ['いちご', 'さくらんぼ'], ['けしゴム', 'しゅうせいテープ'], ['ラーメン', 'うどん'],
-  ['おしょうがつ', 'クリスマス'], ['やきゅう', 'ソフトボール'], ['ハンバーガー', 'サンドイッチ'], ['じてんしゃ', 'いちりんしゃ'], ['はなび', 'たきび'],
-  ['すいぞくかん', 'どうぶつえん'], ['パンダ', 'コアラ'], ['たこやき', 'おこのみやき'], ['なつやすみ', 'ふゆやすみ'], ['ケーキ', 'プリン'], ['せんぷうき', 'エアコン'],
-  ['ほうき', 'そうじき'], ['かき', 'みかん'], ['バス', 'タクシー'], ['うんどうかい', 'えんそく'], ['トランプ', 'かるた'], ['かぶとむし', 'くわがた']
+  // 食べ物・飲み物
+  ['うどん', 'そば'], ['ラーメン', 'うどん'], ['カレー', 'シチュー'], ['パン', 'ごはん'], ['ケーキ', 'プリン'], ['たこやき', 'おこのみやき'],
+  ['ハンバーガー', 'サンドイッチ'], ['りんご', 'なし'], ['いちご', 'さくらんぼ'], ['かき', 'みかん'], ['コーヒー', 'こうちゃ'], ['ぎゅうにゅう', 'ヨーグルト'],
+  ['おにぎり', 'おすし'], ['ぎょうざ', 'しゅうまい'], ['からあげ', 'とんかつ'], ['アイスクリーム', 'かきごおり'], ['チョコレート', 'クッキー'], ['ポテトチップス', 'ポップコーン'],
+  ['スイカ', 'メロン'], ['バナナ', 'パイナップル'], ['みそしる', 'スープ'], ['ピザ', 'グラタン'], ['ドーナツ', 'ホットケーキ'], ['ジュース', 'サイダー'],
+  ['たまごやき', 'めだまやき'], ['やきそば', 'スパゲッティ'], ['だいこん', 'にんじん'], ['トマト', 'きゅうり'],
+  // 動物・生き物
+  ['いぬ', 'ねこ'], ['ペンギン', 'アザラシ'], ['パンダ', 'コアラ'], ['かぶとむし', 'くわがた'], ['ライオン', 'トラ'], ['うさぎ', 'ハムスター'],
+  ['イルカ', 'クジラ'], ['ぞう', 'キリン'], ['カエル', 'カメ'], ['ちょうちょ', 'トンボ'], ['ニワトリ', 'アヒル'], ['さる', 'ゴリラ'], ['きんぎょ', 'メダカ'], ['ヘビ', 'トカゲ'],
+  // 乗り物
+  ['しんかんせん', 'ひこうき'], ['バス', 'タクシー'], ['じてんしゃ', 'いちりんしゃ'], ['でんしゃ', 'ちかてつ'], ['ふね', 'ボート'], ['パトカー', 'きゅうきゅうしゃ'],
+  ['トラック', 'ダンプカー'], ['ヘリコプター', 'ドローン'],
+  // 学校・道具
+  ['えんぴつ', 'ボールペン'], ['けしゴム', 'しゅうせいテープ'], ['ランドセル', 'リュック'], ['ノート', 'メモちょう'], ['じょうぎ', 'コンパス'], ['こくばん', 'ホワイトボード'],
+  ['クレヨン', 'いろえんぴつ'], ['はさみ', 'カッター'], ['のり', 'セロハンテープ'], ['たいいくかん', 'こうてい'], ['ほけんしつ', 'しょくいんしつ'], ['きゅうしょく', 'おべんとう'],
+  // 家の中
+  ['せんぷうき', 'エアコン'], ['ほうき', 'そうじき'], ['テレビ', 'パソコン'], ['スマホ', 'タブレット'], ['まくら', 'クッション'], ['ふとん', 'ベッド'],
+  ['れいぞうこ', 'れいとうこ'], ['シャワー', 'おふろ'], ['はブラシ', 'くし'], ['かさ', 'レインコート'], ['くつ', 'サンダル'], ['ぼうし', 'ヘルメット'],
+  ['とけい', 'カレンダー'], ['でんしレンジ', 'オーブン'],
+  // 場所
+  ['うみ', 'プール'], ['としょかん', 'ほんや'], ['ゆうえんち', 'どうぶつえん'], ['すいぞくかん', 'どうぶつえん'], ['コンビニ', 'スーパー'], ['こうえん', 'にわ'],
+  ['びょういん', 'くすりや'], ['えき', 'くうこう'], ['やま', 'おか'], ['かわ', 'みずうみ'], ['えいがかん', 'げきじょう'], ['じんじゃ', 'おてら'],
+  // スポーツ・遊び・行事
+  ['サッカー', 'バスケットボール'], ['やきゅう', 'ソフトボール'], ['テニス', 'たっきゅう'], ['すいえい', 'マラソン'], ['トランプ', 'かるた'], ['おにごっこ', 'かくれんぼ'],
+  ['すべりだい', 'ブランコ'], ['なわとび', 'てつぼう'], ['うんどうかい', 'えんそく'], ['おしょうがつ', 'クリスマス'], ['なつやすみ', 'ふゆやすみ'], ['はなび', 'たきび'],
+  ['たんじょうび', 'クリスマス'], ['ハロウィン', 'せつぶん'], ['ピアノ', 'ギター'], ['カラオケ', 'ダンス'], ['ゲーム', 'まんが'],
+  // 自然・天気
+  ['ゆき', 'あめ'], ['たいよう', 'つき'], ['にじ', 'かみなり'], ['さくら', 'うめ'], ['ひまわり', 'チューリップ'], ['なつ', 'ふゆ'], ['あさ', 'よる']
 ].map(([a, b]) => [{ word: a, reading: normWord(a) }, { word: b, reading: normWord(b) }]);
 
-async function pickPair(env, used) {
-  try {
-    const r = await askJSON(env, {
-      name: 'pair',
-      schema: { type: 'object', properties: { a: { type: 'object', properties: { word: { type: 'string' }, reading: { type: 'string' } }, required: ['word', 'reading'] }, b: { type: 'object', properties: { word: { type: 'string' }, reading: { type: 'string' } }, required: ['word', 'reading'] } }, required: ['a', 'b'] },
-      example: '{"a":{"word":"うどん","reading":"うどん"},"b":{"word":"そば","reading":"そば"}}',
-      maxTokens: 300,
-      system: 'あなたは小学生〜中学生向け「ワードウルフ」の出題係です。同じ仲間で、にているけれど少しちがう2つのことば（名詞）を作ります。\n- どちらも小学生が知っていて、説明しあうと「同じかも？」と思うくらいにている（例：うどん／そば、いぬ／ねこ、海／プール）\n- 人の名前・商品名・こわい言葉はなし\n- reading はひらがなの読み',
-      user: `ことばのペアを1つ作ってください。${used.length ? '次のことばは使わないで：' + used.slice(-20).join('、') : ''}（乱数:${Math.floor(Math.random() * 100000)}）`
-    });
-    const a = { word: String((r.a && r.a.word) || '').trim().slice(0, 16), reading: normWord(r.a && r.a.reading) };
-    const b = { word: String((r.b && r.b.word) || '').trim().slice(0, 16), reading: normWord(r.b && r.b.reading) };
-    const okW = (x) => x.word && /^[ぁ-ゖー]{1,12}$/.test(x.reading);
-    if (okW(a) && okW(b) && a.reading !== b.reading && !used.includes(a.word) && !used.includes(b.word)) return [a, b];
-  } catch (e) { /* 予備のペアへ */ }
+// AIに頼むときは、毎回ちがうなかまを指定する（同じペアばかりにならないように）
+const CATEGORIES = ['食べ物', '飲み物', 'おかし', '動物', '海の生き物', '虫', '乗り物', '学校にあるもの', '文房具', '家の中にあるもの', '台所の道具', '町の場所', '遊び', 'スポーツ', '年中行事', '季節', '天気・自然', '楽器', '服・身につけるもの', '仕事'];
+
+// 最近出たことば（部屋をまたいで覚えておく）
+async function recentWords(D) {
+  if (!D) return [];
+  await D.prepare('CREATE TABLE IF NOT EXISTS wf_used (word TEXT PRIMARY KEY, at INTEGER)').run();
+  return (await D.prepare('SELECT word FROM wf_used ORDER BY at DESC LIMIT 80').all()).results.map((r) => r.word);
+}
+async function rememberWords(D, words) {
+  if (!D) return;
+  const now = Date.now();
+  await D.batch(words.map((w) => D.prepare('INSERT OR REPLACE INTO wf_used (word, at) VALUES (?, ?)').bind(w, now)));
+  await D.prepare('DELETE FROM wf_used WHERE word NOT IN (SELECT word FROM wf_used ORDER BY at DESC LIMIT 80)').run();
+}
+
+export async function pickPair(env, used, rnd = Math.random) {
   const fresh = PAIRS.filter((p) => !used.includes(p[0].word) && !used.includes(p[1].word));
-  return shuffle((fresh.length ? fresh : PAIRS).slice())[0];
+  const fromList = () => { const list = fresh.length ? fresh : PAIRS; return list[Math.floor(rnd() * list.length)]; };
+  // 半分は用意したペアから、半分はAIに作ってもらう
+  if (rnd() < 0.5) return fromList();
+  try {
+    const cat = CATEGORIES[Math.floor(rnd() * CATEGORIES.length)];
+    const r = await askJSON(env, {
+      name: 'pairs',
+      schema: { type: 'object', properties: { pairs: { type: 'array', items: { type: 'object', properties: { a: { type: 'object', properties: { word: { type: 'string' }, reading: { type: 'string' } }, required: ['word', 'reading'] }, b: { type: 'object', properties: { word: { type: 'string' }, reading: { type: 'string' } }, required: ['word', 'reading'] } }, required: ['a', 'b'] } } }, required: ['pairs'] },
+      example: '{"pairs":[{"a":{"word":"うどん","reading":"うどん"},"b":{"word":"そば","reading":"そば"}}]}',
+      maxTokens: 700,
+      system: 'あなたは小学生〜中学生向け「ワードウルフ」の出題係です。同じ仲間で、にているけれど少しちがう2つのことば（名詞）のペアを作ります。\n- どちらも小学生が知っていて、説明しあうと「同じかも？」と思うくらいにている\n- 人の名前・商品名・こわい言葉はなし\n- reading はひらがなの読み',
+      user: `「${cat}」のなかまで、ことばのペアを5つ作ってください。よくある組み合わせにかたよらず、いろいろ考えてください。${used.length ? '\n次のことばは使わないで：' + used.slice(0, 40).join('、') : ''}`
+    });
+    const okW = (x) => x.word && /^[ぁ-ゖー]{1,12}$/.test(x.reading);
+    const cands = (Array.isArray(r.pairs) ? r.pairs : []).map((p) => [
+      { word: String((p.a && p.a.word) || '').trim().slice(0, 16), reading: normWord(p.a && p.a.reading) },
+      { word: String((p.b && p.b.word) || '').trim().slice(0, 16), reading: normWord(p.b && p.b.reading) }
+    ]).filter(([a, b]) => okW(a) && okW(b) && a.reading !== b.reading && !used.includes(a.word) && !used.includes(b.word));
+    if (cands.length) return cands[Math.floor(rnd() * cands.length)];
+  } catch (e) { /* 用意したペアへ */ }
+  return fromList();
 }
 
 async function newGame(ctx, act, prev) {
-  const used = (prev && prev.used) || [];
+  const recent = await recentWords(ctx.D).catch(() => []);
+  const used = [...new Set(((prev && prev.used) || []).concat(recent))];
   const pair = shuffle((await pickPair(ctx.env, used)).slice());
+  await rememberWords(ctx.D, [pair[0].word, pair[1].word]).catch(() => {});
   const n = act.length;
   const want = Math.min(Number(ctx.room.settings.wolves) || 1, Math.max(1, Math.floor((n - 1) / 2)));
   const ids = act.map((p) => p.uid);

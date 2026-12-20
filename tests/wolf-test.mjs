@@ -1,17 +1,25 @@
 // ワードウルフ（/api/wolf）のテスト：node --no-warnings tests/wolf-test.mjs
 import { ok, ai, poster, logins, patchState, stateOf } from './party-helpers.mjs';
-import { onRequestPost, tally, PAIRS } from '../functions/api/wolf.js';
+import { onRequestPost, tally, PAIRS, pickPair } from '../functions/api/wolf.js';
 
 const F = poster(onRequestPost, 'wolf');
 const W = 'うるふのもり';
-ok(PAIRS.length >= 30 && PAIRS.every((p) => p[0].reading && p[1].reading), '予備のことばのペアが30組以上');
+ok(PAIRS.length >= 100 && PAIRS.every((p) => p[0].reading && p[1].reading), '予備のことばのペアが100組以上');
+{
+  const seen = new Set();
+  for (let i = 0; i < 20; i++) { const p = await pickPair({}, []); seen.add(p[0].word + p[1].word); }
+  ok(seen.size >= 15, 'ことばのペアは毎回ばらばら（20回で' + seen.size + '種類）');
+  let used = [];
+  for (let i = 0; i < 30; i++) { const p = await pickPair({}, used); if (used.includes(p[0].word)) used = ['x']; used.push(p[0].word, p[1].word); }
+  ok(used.length === 60, '使ったことばは、しばらく出さない（30回連続で重ならない）');
+}
 {
   const t = tally(['a', 'b', 'c', 'd'], { a: 'b', b: 'c', c: 'b', d: 'b' });
   ok(t.top.length === 1 && t.top[0] === 'b' && t.count.b === 3, '票を数える');
   ok(tally(['a', 'b', 'c', 'd'], { a: 'b', b: 'a' }).top.length === 2, '同じ票数は2人とも');
 }
 const { T, S } = await logins(4);
-ai.handler = (b) => (b.tools && b.tools[0].name === 'pair' ? { a: { word: 'うどん', reading: 'うどん' }, b: { word: 'そば', reading: 'そば' } } : null);
+ai.handler = (b) => (b.tools && b.tools[0].name === 'pairs' ? { pairs: [{ a: { word: 'うどん', reading: 'うどん' }, b: { word: 'そば', reading: 'そば' } }] } : null);
 let r = await F({ action: 'create', word: W, talkSec: 120, wolves: 2 }, T);
 ok(r.ok && r.room.settings.talkSec === 120 && r.room.settings.wolves === 2, '先生が部屋をつくれる（話し合い120秒）');
 for (const s of S) await F({ action: 'join', word: W }, s);
@@ -26,7 +34,7 @@ r = await F({ action: 'state', word: W }, wolfT);
 const w1 = r.room.g.myWord;
 r = await F({ action: 'state', word: W }, vill[0]);
 const w2 = r.room.g.myWord;
-ok(w1 && w2 && w1 !== w2 && ['うどん', 'そば'].includes(w1) && ['うどん', 'そば'].includes(w2), 'ウルフと多数派で、ちがうことばが配られる');
+ok(w1 && w2 && w1 !== w2 && w1 === stateOf('wolf', W).minority.word && w2 === stateOf('wolf', W).majority.word, 'ウルフと多数派で、ちがうことばが配られる');
 ok(!('wolves' in r.room.g) && !('majority' in r.room.g) && !JSON.stringify(r).includes(w1), '自分のことば以外は見えない（ウルフかどうかもわからない）');
 r = await F({ action: 'vote', word: W, pid: r.room.g.people[0].pid }, vill[0]);
 ok(!r.ok, '話し合い中は投票できない');
@@ -63,10 +71,11 @@ r = await F({ action: 'state', word: W }, vill[0]);
 ok(r.room.g.iWon === true, '自分が勝ったかわかる');
 
 // 次のゲーム：多数派以外が選ばれる → ウルフの勝ち
+const g1 = stateOf('wolf', W);
 r = await F({ action: 'nextgame', word: W }, T);
 ok(r.room.g.stage === 'talk' && r.room.g.game === 2, '先生が次のゲームへ（点数はそのまま）');
 st = stateOf('wolf', W);
-ok(st.used.length === 4 && !(st.majority.word === 'うどん' && st.minority.word === 'そば') && !(st.majority.word === 'そば' && st.minority.word === 'うどん'), '同じことばのペアは続けて出ない');
+ok(![g1.majority.word, g1.minority.word].includes(st.majority.word) && ![g1.majority.word, g1.minority.word].includes(st.minority.word), '同じことばは続けて出ない');
 patchState('wolf', W, (s) => { s.endAt = Date.now() - 1; });
 r = await F({ action: 'state', word: W }, T);
 ok(r.room.g.stage === 'vote', '時間切れで投票へ');
