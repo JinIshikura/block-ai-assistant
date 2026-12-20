@@ -16,6 +16,12 @@ const key = W;
       : { c: s.c, w: 10, p: s.t === 'tri' ? [...s.p, s.p[0]] : s.p });
   ok(similarity(t, cleanStrokes(strokes)) >= 95 && similarity(t, []) === 0, '見本どおりに描くと高得点、なにも描かないと0点');
   ok(cleanStrokes([{ c: 'red', w: 999, p: [[-5, 9999], [3, 4]] }, { bad: 1 }])[0].p[0][1] === 700, '線は画面の中にそろえ、変なデータはすてる');
+{
+  const f = cleanStrokes([{ c: '#1D4ED8', w: 30, f: 1, p: [[100, 100], [200, 200]] }]);
+  ok(f.length === 1 && f[0].f === 1 && f[0].p.length === 1, '塗りつぶしは1点だけの「線」として残す');
+  const t = makeTarget(2);
+  ok(similarity(t, f) === 0, '塗りつぶしは、にている度に入れない');
+}
 }
 
 let r = await K({ action: 'state', word: W });

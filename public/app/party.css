@@ -149,6 +149,7 @@ h1,h2,h3{margin:0}
 .sk-stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px;overflow:hidden;background:#E4DFD3;border-radius:16px}
 .sk-stage canvas{background:#fff;border-radius:8px;box-shadow:0 0 0 2px #C9C2B2,0 6px 18px -8px rgba(13,27,42,.35);touch-action:none;display:block}
 .sk-stage.can{cursor:none}
+.sk-stage.can.fillmode{cursor:crosshair}
 .sk-brush{position:absolute;pointer-events:none;border-radius:50%;border:2px solid rgba(13,27,42,.75);box-shadow:0 0 0 1px rgba(255,255,255,.9);transform:translate(-50%,-50%);z-index:2}
 .sk-brush.erase{border:2px dashed #B42318;background:rgba(255,255,255,.55)}
 .sk-tools{display:flex;align-items:center;gap:8px;padding:8px 12px;flex-wrap:wrap}

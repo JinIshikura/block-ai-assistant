@@ -13,6 +13,8 @@
   const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e; };
 
   function line(ctx, s, scale) {
+    // 塗りつぶし（/app/fill.js）
+    if (s.f) { if (window.FloodFill) window.FloodFill(ctx, s.p[0][0] * scale, s.p[0][1] * scale, s.c); return; }
     ctx.strokeStyle = s.c; ctx.fillStyle = s.c;
     ctx.lineWidth = s.w * scale; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (s.p.length === 1) { ctx.beginPath(); ctx.arc(s.p[0][0] * scale, s.p[0][1] * scale, (s.w * scale) / 2, 0, Math.PI * 2); ctx.fill(); return; }
@@ -51,10 +53,19 @@
     const scale = canvas.width / W;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // 線は白い別のキャンバスに描いてから重ねる（塗りつぶしが、下にしいた見本の線で止まらないように）
+    const off = document.createElement('canvas');
+    off.width = canvas.width;
+    off.height = canvas.height;
+    const oc = off.getContext('2d');
+    oc.fillStyle = '#fff';
+    oc.fillRect(0, 0, off.width, off.height);
+    (o.strokes || []).forEach((s) => line(oc, s, scale));
     if (o.shapes && o.under) shapes(ctx, o.shapes, scale, { alpha: 0.28, width: 14 });
     ctx.save();
     if (o.faded) ctx.globalAlpha = 0.85;
-    (o.strokes || []).forEach((s) => line(ctx, s, scale));
+    ctx.globalCompositeOperation = 'multiply'; // 白いところはすけて、下の見本が見える
+    ctx.drawImage(off, 0, 0);
     ctx.restore();
     if (o.shapes && !o.under) shapes(ctx, o.shapes, scale, { alpha: o.shapeAlpha == null ? 1 : o.shapeAlpha, dash: o.dash });
     return canvas;
@@ -80,6 +91,7 @@
     let color = PALETTE[0];
     let width = WIDTHS[1];
     let eraser = false;
+    let fill = false;
     let enabled = true;
     const penW = () => (eraser ? Math.max(16, Math.round(width * 2.5)) : width);
     function redraw() {
@@ -107,7 +119,7 @@
       return [Math.round(((e.clientX - r.left) / r.width) * W), Math.round(((e.clientY - r.top) / r.height) * H)].map((v, i) => Math.max(0, Math.min(i ? H : W, v)));
     }
     function showBrush(e) {
-      if (!enabled) { brush.hidden = true; return; }
+      if (!enabled || fill) { brush.hidden = true; return; }
       const sr = stage.getBoundingClientRect();
       const cr = cv.getBoundingClientRect();
       const size = Math.max(6, (penW() * cr.width) / W);
@@ -119,8 +131,16 @@
     }
     stage.addEventListener('pointerdown', (e) => {
       if (!enabled) return;
-      stage.setPointerCapture(e.pointerId);
       const p = pos(e);
+      if (fill) {
+        // 塗りつぶし：1点だけの「線」として記録する（あとから同じ順番で描きなおせる）
+        const s0 = { c: color, w: 1, f: 1, p: [p] };
+        strokes.push(s0);
+        line(ctx, s0, scale);
+        if (opts.onChange) opts.onChange();
+        return;
+      }
+      stage.setPointerCapture(e.pointerId);
       cur = { c: eraser ? ERASER : color, w: penW(), p: [p] };
       strokes.push(cur);
       line(ctx, cur, scale);
@@ -159,13 +179,15 @@
       return b;
     });
     tools.appendChild(el('div', 'sk-sep'));
+    const fl = el('button', 'sk-tool'); fl.type = 'button'; fl.textContent = '塗りつぶし';
+    fl.addEventListener('click', () => { fill = !fill; if (fill) eraser = false; drawTools(); });
     const er = el('button', 'sk-tool'); er.type = 'button'; er.textContent = '消しゴム';
-    er.addEventListener('click', () => { eraser = !eraser; drawTools(); });
+    er.addEventListener('click', () => { eraser = !eraser; if (eraser) fill = false; drawTools(); });
     const un = el('button', 'sk-tool'); un.type = 'button'; un.textContent = '1つ戻す';
     un.addEventListener('click', () => { if (!enabled || !strokes.length) return; strokes.pop(); redraw(); if (opts.onChange) opts.onChange(); });
     const cl = el('button', 'sk-tool warn'); cl.type = 'button'; cl.textContent = '全部消す';
     cl.addEventListener('click', () => { if (!enabled || !strokes.length) return; strokes = []; redraw(); if (opts.onChange) opts.onChange(); });
-    [er, un, cl].forEach((b) => tools.appendChild(b));
+    [fl, er, un, cl].forEach((b) => tools.appendChild(b));
     function drawTools() {
       sws.forEach((b, i) => b.classList.toggle('on', !eraser && PALETTE[i] === color));
       wds.forEach((b, i) => {
@@ -176,6 +198,8 @@
         d.classList.toggle('erase', eraser);
       });
       er.classList.toggle('on', eraser);
+      fl.classList.toggle('on', fill);
+      stage.classList.toggle('fillmode', fill);
     }
     drawTools();
     return {

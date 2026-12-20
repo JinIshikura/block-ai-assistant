@@ -114,6 +114,7 @@ h1,h2,h3{margin:0}
 #canvas{background:#fff;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);touch-action:none;display:block}
 #canvas{box-shadow:0 0 0 2px #C9C2B2,0 6px 18px -8px rgba(13,27,42,.35)}
 .stage.can{cursor:none}
+.stage.can.fillmode{cursor:crosshair}
 /* ペン・消しゴムの大きさを表す丸（マウスについてくる） */
 .brush{position:absolute;pointer-events:none;border-radius:50%;border:2px solid rgba(13,27,42,.75);box-shadow:0 0 0 1px rgba(255,255,255,.9);transform:translate(-50%,-50%);z-index:2}
 .brush.erase{border:2px dashed #B42318;background:rgba(255,255,255,.55)}

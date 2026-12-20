@@ -18,7 +18,7 @@
   const S = {
     user: null, word: '', room: null, ranking: [], offset: 0, rid: '', round: -1,
     ops: [], opsSince: 0, strokes: [], chatSince: -1, chatIds: new Set(), poll: 0, inflight: false,
-    syncedRound: -1, k: 0, color: COLORS[0], width: WIDTHS[1], eraser: false, cur: null, pend: [], lastSent: null,
+    syncedRound: -1, k: 0, color: COLORS[0], width: WIDTHS[1], eraser: false, fill: false, cur: null, pend: [], lastSent: null,
     queue: [], sending: false, cheeredRound: -1
   };
 
@@ -499,9 +499,10 @@
     g.ops.forEach((op) => {
       if (op.t === 'clear') strokes = [];
       else if (op.t === 'undo') strokes = strokes.filter((q) => q.k !== op.k);
-      else if (op.t === 'l') addSeg(strokes, op);
+      else if (op.t === 'l' || op.t === 'f') addSeg(strokes, op);
     });
     strokes.forEach((q) => {
+      if (q.f) { if (window.FloodFill) window.FloodFill(x, q.p[0][0] * sc, q.p[0][1] * sc, q.c); return; }
       x.strokeStyle = q.c; x.fillStyle = q.c; x.lineWidth = q.w * sc; x.lineCap = 'round'; x.lineJoin = 'round';
       if (q.p.length === 1) { x.beginPath(); x.arc(q.p[0][0] * sc, q.p[0][1] * sc, (q.w * sc) / 2, 0, Math.PI * 2); x.fill(); return; }
       x.beginPath(); x.moveTo(q.p[0][0] * sc, q.p[0][1] * sc);
@@ -615,6 +616,7 @@
   }
   new ResizeObserver(fit).observe($('stage'));
   function addSeg(list, op) {
+    if (op.t === 'f') { const f = { k: op.k, c: op.c, w: 1, f: 1, p: [op.p[0]] }; list.push(f); return f; }
     let s = list.length && list[list.length - 1].k === op.k ? list[list.length - 1] : list.find((x) => x.k === op.k);
     if (!s) { s = { k: op.k, c: op.c, w: op.w, p: [] }; list.push(s); }
     op.p.forEach((q) => { const l = s.p[s.p.length - 1]; if (!l || l[0] !== q[0] || l[1] !== q[1]) s.p.push(q); });
@@ -625,8 +627,12 @@
     S.ops.forEach((op) => {
       if (op.t === 'clear') S.strokes = [];
       else if (op.t === 'undo') S.strokes = S.strokes.filter((x) => x.k !== op.k);
-      else if (op.t === 'l') addSeg(S.strokes, op);
+      else if (op.t === 'l' || op.t === 'f') addSeg(S.strokes, op);
     });
+  }
+  function drawStroke(s) {
+    if (s.f) { if (window.FloodFill) window.FloodFill(ctx, s.p[0][0] * scale, s.p[0][1] * scale, s.c); return; }
+    line(s.c, s.w, s.p);
   }
   function line(c, w, pts) {
     ctx.strokeStyle = c;
@@ -643,7 +649,7 @@
   function redraw() {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, cv.width, cv.height);
-    S.strokes.forEach((s) => line(s.c, s.w, s.p));
+    S.strokes.forEach(drawStroke);
   }
   // 新しく届いた線だけ描く（送るときに前の点をふくめているので、そのままつながる）
   function drawSeg(s, op) { line(s.c, s.w, op.p); }
@@ -663,7 +669,7 @@
   const stage = $('stage');
   const brush = $('brush');
   function showBrush(e) {
-    if (!canDraw()) { brush.hidden = true; return; }
+    if (!canDraw() || S.fill) { brush.hidden = true; return; }
     const sr = stage.getBoundingClientRect();
     const cr = cv.getBoundingClientRect();
     const size = Math.max(6, (penWidth() * cr.width) / W);
@@ -677,8 +683,17 @@
   }
   stage.addEventListener('pointerdown', (e) => {
     if (!canDraw()) return;
-    stage.setPointerCapture(e.pointerId);
     const p = pos(e);
+    if (S.fill) {
+      // 塗りつぶし：その場で塗って、ほかの人にも同じ点と色を送る
+      const f = { k: ++S.k, c: S.color, w: 1, f: 1, p: [p] };
+      S.strokes.push(f);
+      drawStroke(f);
+      S.queue.push({ t: 'f', k: f.k, c: f.c, p: [p] });
+      send();
+      return;
+    }
+    stage.setPointerCapture(e.pointerId);
     S.cur = { k: ++S.k, c: S.eraser ? '#ffffff' : S.color, w: penWidth(), p: [p] };
     S.strokes.push(S.cur);
     S.pend = [p];
@@ -741,7 +756,8 @@
     b.addEventListener('click', () => { S.width = w; renderTools(); });
     $('widths').appendChild(b);
   });
-  $('eraser').addEventListener('click', () => { S.eraser = !S.eraser; renderTools(); });
+  $('eraser').addEventListener('click', () => { S.eraser = !S.eraser; if (S.eraser) S.fill = false; renderTools(); });
+  $('fillBtn').addEventListener('click', () => { S.fill = !S.fill; if (S.fill) S.eraser = false; renderTools(); });
   $('undoBtn').addEventListener('click', () => {
     if (!canDraw() || !S.strokes.length) return;
     endStroke();
@@ -768,6 +784,8 @@
       dot.classList.toggle('erase', S.eraser);
     });
     $('eraser').classList.toggle('on', S.eraser);
+    $('fillBtn').classList.toggle('on', S.fill);
+    $('stage').classList.toggle('fillmode', S.fill);
   }
 
   // ------------------------------------------------------------ はじめ

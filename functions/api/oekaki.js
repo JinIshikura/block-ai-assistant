@@ -299,11 +299,16 @@ async function view(D, room, s, b) {
   };
 }
 
-// 描いた線のチェック：{t:'l', k:線の番号, c:色, w:太さ, p:[[x,y],...]}・{t:'clear'}・{t:'undo', k}
+// 描いた線のチェック：{t:'l', k:線の番号, c:色, w:太さ, p:[[x,y],...]}・{t:'f'（塗りつぶし）, k, c, p:[[x,y]]}・{t:'clear'}・{t:'undo', k}
 function cleanOp(o) {
   if (!o || typeof o !== 'object') return null;
   if (o.t === 'clear') return { t: 'clear' };
   if (o.t === 'undo' && Number.isInteger(o.k)) return { t: 'undo', k: o.k };
+  // 塗りつぶし：{t:'f', k, c, p:[[x,y]]}
+  if (o.t === 'f' && Number.isInteger(o.k) && Array.isArray(o.p) && Array.isArray(o.p[0])) {
+    const c = /^#[0-9a-fA-F]{6}$/.test(o.c) ? o.c : '#0d1b2a';
+    return { t: 'f', k: o.k, c, p: [[Math.max(0, Math.min(1000, Math.round(Number(o.p[0][0]) || 0))), Math.max(0, Math.min(700, Math.round(Number(o.p[0][1]) || 0)))]] };
+  }
   if (o.t === 'l' && Number.isInteger(o.k) && Array.isArray(o.p) && o.p.length && o.p.length <= 300) {
     const c = /^#[0-9a-fA-F]{6}$/.test(o.c) ? o.c : '#0d1b2a';
     const w = Math.max(1, Math.min(60, Math.round(Number(o.w) || 6)));

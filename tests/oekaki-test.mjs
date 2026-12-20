@@ -76,7 +76,10 @@ r = await O({ action: 'draw', word: W, ops: [{ t: 'l', k: 1, c: '#ff0000', w: 8,
 ok(r.ok, '描く人は線を送れる');
 r = await O({ action: 'state', word: W, opsRound: 1, opsSince: 0 }, others[1]);
 ok(r.ops.length === 2 && r.ops[0].op.p[2][0] === 1000 && r.ops[0].op.p[2][1] === 0 && r.ops[1].op.c === '#0d1b2a', 'ほかの人に線が届く（はみ出し・変な色は直す）');
-const lastOp = r.ops[1].id;
+r = await O({ action: 'draw', word: W, ops: [{ t: 'f', k: 3, c: '#E8590C', p: [[500, 9999], [1, 1]] }] }, drawer);
+r = await O({ action: 'state', word: W, opsRound: 1, opsSince: 0 }, others[1]);
+ok(r.ops.length === 3 && r.ops[2].op.t === 'f' && r.ops[2].op.p.length === 1 && r.ops[2].op.p[0][1] === 700 && r.ops[2].op.c === '#E8590C', '塗りつぶしも、ほかの人に届く（点は1つ・画面の中にそろえる）');
+const lastOp = r.ops[2].id;
 await O({ action: 'draw', word: W, ops: [{ t: 'undo', k: 2 }] }, drawer);
 r = await O({ action: 'state', word: W, opsRound: 1, opsSince: lastOp }, others[1]);
 ok(r.ops.length === 1 && r.ops[0].op.t === 'undo', '新しい線だけを受けとれる');
