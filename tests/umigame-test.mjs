@@ -67,7 +67,9 @@ ok(r.room.hostHints.length === 3 && r.room.hostHints.every((h) => !('text' in h)
 r = await U({ action: 'hint', word: W, level: 2 }, S1);
 ok(r.status === 403, '生徒はヒントを送れない');
 r = await U({ action: 'hint', word: W, level: 2, evSince: 0 }, T);
-ok(r.ok && r.room.hostHints[1].sent && r.room.hints[0].text && r.events.some((e) => e.kind === 'hint'), 'ヒントを送ると全員に届き、知らせが流れる');
+ok(r.ok && r.room.hostHints[1].sent && r.room.hints.length === 0 && r.events.some((e) => e.kind === 'hint'), 'ヒントを送ると知らせが流れる（先生には中身を送らない）');
+r = await U({ action: 'state', word: W }, S1);
+ok(r.room.hints[0].text, '生徒にはヒントの中身が届く');
 
 aiReply = { answer: 'いいえ', important: false, comment: '別の角度から考えよう', found: [] };
 r = await U({ action: 'ask', word: W, question: '男は運動のために階段を使う？' }, S1);

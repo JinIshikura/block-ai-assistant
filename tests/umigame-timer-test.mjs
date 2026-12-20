@@ -63,3 +63,39 @@ ok(Math.abs(r.room.deadline - (r.room.startAt + 4 * M)) < 5, '最初の正解（
 setStart(Date.now() - 4.1 * M);
 r = await U({ action: 'state', word: 'じかんのへや' }, S[1]);
 ok(r.room.phase === 'ended', '最初の正解から3分で終わる');
+
+// 3つめより後の、追加のヒント
+{
+  const { ai } = await import('./party-helpers.mjs');
+  const { MAX_HINTS } = await import('../functions/api/umigame.js');
+  const three = Object.assign({}, base, { hints: [1, 2, 3], hint_at: t0 + 4 * M });
+  ok(!hintDue(three, u(10, 20), t0 + 4.2 * M, 3, MAX_HINTS) && hintDue(three, u(10, 20), t0 + 5.5 * M, 3, MAX_HINTS), '3つ出したあとも、進み具合がおくれていれば間をあけて追加のヒント');
+  ok(!hintDue(three, u(10, 20), t0 + 9.8 * M, 3, MAX_HINTS), '追加のヒントは、しめきり直前には出さない');
+  ok(!hintDue(three, u(9, 100, 1 * M).concat(u(1, 20)), t0 + 2.5 * M, 3, MAX_HINTS), '8割が正解していれば追加しない');
+  ok(!hintDue(Object.assign({}, three, { hints: [1, 2, 3, 4, 5, 6, 7, 8] }), u(10, 0), t0 + 6 * M, 3, MAX_HINTS), `ヒントは${MAX_HINTS}つまで`);
+
+  await U({ action: 'next', word: 'じかんのへや', problemId: 'rain' }, T);
+  await U({ action: 'timing', word: 'じかんのへや', autoHint: false }, T);
+  await U({ action: 'start', word: 'じかんのへや' }, T);
+  setStart(Date.now() - 1 * M);
+  r = await U({ action: 'hint', word: 'じかんのへや', level: 4 }, T);
+  ok(!r.ok && /先に/.test(r.error), '用意したヒントを全部送るまでは、追加のヒントは送れない');
+  for (const lv of [1, 2, 3]) r = await U({ action: 'hint', word: 'じかんのへや', level: lv }, T);
+  const mk = r.room.hostHints.find((h) => h.make);
+  ok(mk && mk.level === 4 && !('text' in mk), '3つ送ると、先生の画面に「ヒント4をAIが作って送る」が出る（中身は見えない）');
+  ai.handler = (b) => (b.tools && b.tools[0].name === 'hint' ? { hint: 'その男は、ふつうの人とはちがう特別な仕事をしているよ。' } : null);
+  r = await U({ action: 'hint', word: 'じかんのへや', level: 4 }, T);
+  ok(r.ok && !JSON.stringify(r.room.hostHints).includes('特別な仕事') && r.room.hostHints.find((h) => h.level === 4).sent && r.room.hostHints.find((h) => h.make).level === 5, '先生：ヒント4を送れる（先生には中身は見えない）');
+  r = await U({ action: 'state', word: 'じかんのへや' }, S[0]);
+  ok(r.room.hints.length === 4 && r.room.hints[3].text.includes('特別な仕事') && r.room.hints[3].extra, '生徒にはAIが作ったヒント4が届く');
+  ai.handler = null;
+  r = await U({ action: 'hint', word: 'じかんのへや', level: 5 }, T);
+  r = await U({ action: 'state', word: 'じかんのへや' }, S[0]);
+  ok(r.room.hints.length === 5 && r.room.hints[4].text.startsWith('「'), 'AIが使えなくても、まだ気づかれていない真相のかけらをヒントにする');
+  // 自動でも4つめ以降が出る
+  await U({ action: 'timing', word: 'じかんのへや', autoHint: true }, T);
+  sql("UPDATE ug_rooms SET hint_at = ? WHERE key = ?", Date.now() - 3 * M, 'じかんのへや');
+  setStart(Date.now() - 6 * M);
+  r = await U({ action: 'state', word: 'じかんのへや' }, S[1]);
+  ok(r.room.hints.length === 6, '自動：進み具合がおくれていると、6つめも自動で出る');
+}

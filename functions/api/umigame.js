@@ -9,6 +9,7 @@
 import { getSession } from '../../lib/auth.js';
 import { PROBLEMS, publicProblem } from '../../lib/umigame-problems.js';
 import { guestTable, newInvite, cleanName, newGuest, getGuest } from '../../lib/guest.js';
+import { askJSON } from '../../lib/ai.js';
 
 const MODEL = 'claude-sonnet-5-5';
 const FALLBACK_MODEL = 'claude-haiku-5-5';
@@ -56,7 +57,7 @@ function db(env) {
       await D.prepare('ALTER TABLE ug_rooms ADD COLUMN invite TEXT').run().catch(() => {});
       await D.prepare('ALTER TABLE ug_rooms ADD COLUMN host_plays INTEGER').run().catch(() => {});
       // 時間制限（秒。0は制限なし）と、ヒントの自動送信
-      for (const c of ['limit_sec INTEGER', 'after_sec INTEGER', 'auto_hint INTEGER', 'hint_at INTEGER']) await D.prepare('ALTER TABLE ug_rooms ADD COLUMN ' + c).run().catch(() => {});
+      for (const c of ['limit_sec INTEGER', 'after_sec INTEGER', 'auto_hint INTEGER', 'hint_at INTEGER', 'extra_hints TEXT', 'hint_lock INTEGER']) await D.prepare('ALTER TABLE ug_rooms ADD COLUMN ' + c).run().catch(() => {});
       await guestTable(D);
       // 読みこんだ問題（カードなど）と、出題の記録（だれがどの問題をやったか。自動では消さない）
       await D.batch([
@@ -169,14 +170,19 @@ export function deadlineOf(room, firstDone) {
   return Number.isFinite(d) ? d : 0;
 }
 // 次のヒントを出すか決める（出すなら true）。us：units の結果
-export function hintDue(room, us, now, total) {
+//  base：問題に用意してあるヒントの数（ふつう3）。それより後は「追加のヒント」（AIが作る。MAX_HINTS まで）
+export const MAX_HINTS = 8;
+export function hintDue(room, us, now, base, max) {
   const sent = room.hints.length;
-  if (sent >= total || now < room.start_at) return false;
+  const total = base;
+  if (sent >= (max || base) || now < room.start_at) return false;
   const first = us.filter((u) => u.done != null).map((u) => u.done);
   const end = deadlineOf(room, first.length ? Math.min(...first) : null) || room.start_at + 600000; // 制限なしのときは10分のつもりで
   const span = Math.max(60000, end - HINT_LAST - room.start_at);
-  // ① おそくとも：しめきり30秒前に最後のヒントになるよう、等間かくで
-  if (now >= room.start_at + (span * (sent + 1)) / total) return true;
+  // ① おそくとも：しめきり30秒前に3つめのヒントになるよう、等間かくで（追加のヒントは②だけ）
+  if (sent < total && now >= room.start_at + (span * (sent + 1)) / total) return true;
+  // 追加のヒントは、しめきり直前（15秒前より後）には出さない
+  if (sent >= total && deadlineOf(room, first.length ? Math.min(...first) : null) && now > end - 15000) return false;
   // ② 進み具合が足りないとき：上から8割めの人の進み具合が、時間の進みよりおくれていたら早めに出す
   if (!us.length) return false;
   if (us.filter((u) => u.done != null).length >= Math.ceil(us.length * TARGET)) return false;
@@ -188,7 +194,7 @@ export function hintDue(room, us, now, total) {
   return p80 < x * 100 - 10;
 }
 // 毎回の通信で：時間切れなら終わりにする／必要ならヒントを自動で出す
-async function clockTick(D, room, p) {
+async function clockTick(D, room, p, env) {
   const now = Date.now();
   if (room.phase !== 'playing' || !room.start_at || now < room.start_at) return;
   if (!room.limit_sec && !room.after_sec && !room.auto_hint) return;
@@ -203,9 +209,9 @@ async function clockTick(D, room, p) {
     room.ended_at = dl;
     return;
   }
-  if (room.auto_hint && p && hintDue(room, us, now, p.hints.length)) {
+  if (room.auto_hint && p && hintDue(room, us, now, p.hints.length, MAX_HINTS)) {
     const lv = [1, 2, 3].slice(0, p.hints.length).find((l) => !room.hints.includes(l));
-    if (!lv) return;
+    if (!lv) { await sendExtraHint(D, env, room, p); return; }
     const next = room.hints.concat([lv]);
     if (await run(D, 'UPDATE ug_rooms SET hints = ?, hint_at = ? WHERE key = ? AND hints = ? AND rid = ?', JSON.stringify(next), now, room.key, JSON.stringify(room.hints), room.rid)) {
       await addEvent(D, room.rid, 'hint', `ヒント${lv} が出た！`);
@@ -215,10 +221,64 @@ async function clockTick(D, room, p) {
   }
 }
 
+// ---------------------------------------------------------------- 追加のヒント（4つめ以降）
+//  まだ正解していない人（チーム）が気づいていない「真相のかけら」を中心に、AIが1つずつ作る
+const allHints = (p, room) => (p ? p.hints.concat(room.extra || []) : []);
+async function extraHintText(D, env, room, p) {
+  const base = p.hints.length;
+  const given = allHints(p, room).slice(0, room.hints.length);
+  // かけらごとに、正解していない人のうち何人が気づいたか
+  const solved = new Set();
+  if (room.mode === 'team') (await all(D, 'SELECT team FROM ug_teams WHERE rid = ? AND done_time IS NOT NULL', room.rid)).forEach((r) => solved.add('t:' + r.team));
+  else (await all(D, 'SELECT uid FROM ug_players WHERE rid = ? AND done_time IS NOT NULL', room.rid)).forEach((r) => solved.add('u:' + r.uid));
+  const cnt = p.steps.map(() => 0);
+  (await all(D, 'SELECT scope, m FROM ug_found WHERE rid = ?', room.rid)).forEach((r) => { if (!solved.has(r.scope) && cnt[r.m] != null) cnt[r.m]++; });
+  const order = p.steps.map((t, i) => ({ t, i, c: cnt[i] })).sort((a, b) => a.c - b.c || a.i - b.i);
+  const n = room.hints.length + 1;
+  try {
+    const r = await askJSON(env, {
+      name: 'hint',
+      schema: { type: 'object', properties: { hint: { type: 'string' } }, required: ['hint'] },
+      example: '{"hint":"…"}',
+      maxTokens: 400,
+      system: 'あなたは小学生〜中学生向け「ウミガメのスープ」（水平思考クイズ）の出題者です。ヒントを1つだけ作ります。\n- これまでのヒントより、一歩だけ真相に近づける（同じことは言わない）\n- 「まだ多くの人が気づいていない点」を中心にする\n- 真相をそのまま全部言わない。答えの単語をそのまま言うのは、最後の方（ヒント6以降）だけにする\n- 子どもにわかるやさしい言葉で、40〜70文字くらい',
+      user: `【問題】${p.title}\n${p.story}\n\n【真相】${p.truth}\n\n【真相のかけら（気づいている人が少ない順）】\n${order.map((x) => '- ' + x.t + '（気づいた人数：' + x.c + '）').join('\n')}\n\n【これまでのヒント】\n${given.map((h, i) => 'ヒント' + (i + 1) + '：' + h).join('\n') || 'なし'}\n\nヒント${n}を作ってください。`
+    });
+    const t = String(r.hint || '').trim().slice(0, 160);
+    if (t && !given.includes(t)) return t;
+  } catch (e) { /* AIが使えないときは、気づいている人が少ないかけらをそのまま出す */ }
+  const used = new Set(given);
+  const pick = order.find((x) => !used.has('「' + x.t + '」')) || order[0];
+  return '「' + pick.t + '」';
+}
+async function sendExtraHint(D, env, room, p) {
+  if (!p || room.hints.length < p.hints.length || room.hints.length >= MAX_HINTS) return false;
+  const now = Date.now();
+  // 同時に2つ作らないように、しばらくカギをかける
+  if (!(await run(D, 'UPDATE ug_rooms SET hint_lock = ? WHERE key = ? AND rid = ? AND (hint_lock IS NULL OR hint_lock < ?)', now, room.key, room.rid, now - 25000))) return false;
+  try {
+    const text = await extraHintText(D, env, room, p);
+    const lv = room.hints.length + 1;
+    const extra = (room.extra || []).slice(0, lv - p.hints.length - 1).concat([text]);
+    const next = room.hints.concat([lv]);
+    if (await run(D, 'UPDATE ug_rooms SET hints = ?, extra_hints = ?, hint_at = ? WHERE key = ? AND hints = ? AND rid = ?', JSON.stringify(next), JSON.stringify(extra), Date.now(), room.key, JSON.stringify(room.hints), room.rid)) {
+      await addEvent(D, room.rid, 'hint', `ヒント${lv} が出た！`);
+      room.hints = next;
+      room.extra = extra;
+      room.hint_at = Date.now();
+      return true;
+    }
+    return false;
+  } finally {
+    await run(D, 'UPDATE ug_rooms SET hint_lock = 0 WHERE key = ?', room.key).catch(() => {});
+  }
+}
+
 async function getRoom(D, n) {
   const r = await one(D, 'SELECT * FROM ug_rooms WHERE key = ?', n);
   if (!r || Date.now() - r.created > ROOM_TTL) return null;
   r.hints = JSON.parse(r.hints || '[]');
+  r.extra = JSON.parse(r.extra_hints || '[]');
   return r;
 }
 async function cleanup(D) {
@@ -318,9 +378,11 @@ async function view(D, room, s, b) {
     ranking,
     me: { joined: !!me, team: me ? me.team : null, observer: observer(room, s.id), done: myDone },
     truth: (room.phase === 'ended' || myDone) && p ? p.truth : null,
-    hints: room.hints.filter((l) => p && p.hints[l - 1]).map((l) => ({ level: l, text: p.hints[l - 1] })),
+    // 先生（自分も遊ぶとき以外）には、ヒントの中身を送らない
+    hints: isHost && !room.host_plays ? [] : room.hints.filter((l) => allHints(p, room)[l - 1]).map((l) => ({ level: l, text: allHints(p, room)[l - 1], extra: !!p && l > p.hints.length })),
     // 先生には、ヒントの中身は見せない（何番を送ったかだけ）
-    hostHints: isHost && p ? p.hints.map((_, i) => ({ level: i + 1, sent: room.hints.includes(i + 1) })) : null,
+    hostHints: isHost && p ? allHints(p, room).map((_, i) => ({ level: i + 1, sent: room.hints.includes(i + 1), extra: i >= p.hints.length }))
+      .concat(room.hints.length >= p.hints.length && room.hints.length < MAX_HINTS ? [{ level: room.hints.length + 1, sent: false, extra: true, make: true }] : []) : null,
     invite: isHost ? room.invite || null : null,
     // 先生だけ：いまの参加者の中で、この問題をやったことがある人
     playedBy: isHost && room.phase === 'waiting' && p ? await playedBy(D, room, players) : null,
@@ -580,7 +642,7 @@ export async function onRequestPost({ request, env }) {
   if (!room) return fail('そのあいことばの部屋は見つかりません。あいことばを確かめてね', 404);
   let p = await getProblem(D, room.problem);
   const host = room.host_id === s.id;
-  await clockTick(D, room, p).catch((e) => console.log('umigame clock error', e.message));
+  await clockTick(D, room, p, env).catch((e) => console.log('umigame clock error', e.message));
 
   if (action === 'join') { await ensurePlayer(D, room, s); return reply(room); }
   if (action === 'state') return reply(room);
@@ -637,8 +699,8 @@ export async function onRequestPost({ request, env }) {
     if (!np) return fail('問題をえらんでね');
     const rid = newRid();
     await run(D, 'INSERT OR IGNORE INTO ug_players (rid, uid, name, role, team, joined) SELECT ?, uid, name, role, NULL, ? FROM ug_players WHERE rid = ?', rid, Date.now(), room.rid);
-    Object.assign(room, { rid, problem: np.id, phase: 'waiting', start_at: 0, ended_at: 0, hints: [] });
-    await run(D, "UPDATE ug_rooms SET rid = ?, problem = ?, phase = 'waiting', start_at = 0, ended_at = 0, hints = '[]', hint_at = 0 WHERE key = ?", rid, np.id, n);
+    Object.assign(room, { rid, problem: np.id, phase: 'waiting', start_at: 0, ended_at: 0, hints: [], extra: [] });
+    await run(D, "UPDATE ug_rooms SET rid = ?, problem = ?, phase = 'waiting', start_at = 0, ended_at = 0, hints = '[]', hint_at = 0, extra_hints = '[]', hint_lock = 0 WHERE key = ?", rid, np.id, n);
     return reply(room);
   }
   // 先生：時間制限・ヒントの自動送信を変える（始まる前でも、とちゅうでも）
@@ -655,6 +717,14 @@ export async function onRequestPost({ request, env }) {
     if (!host) return fail('ヒントを送れるのは、部屋をつくった先生だけです', 403);
     if (room.phase !== 'playing') return fail('ヒントは問題の時間中だけ送れます');
     const lv = Number(b.level);
+    // 用意したヒントを全部出したあとは、追加のヒントをAIが作って送る
+    if (p && lv > p.hints.length) {
+      if (room.hints.length < p.hints.length) return fail('先に、用意してあるヒントを全部送ってね');
+      if (room.hints.length >= MAX_HINTS) return fail('ヒントは' + MAX_HINTS + 'つまでです');
+      if (lv !== room.hints.length + 1) return reply(room);
+      if (!(await sendExtraHint(D, env, room, p))) return fail('ヒントを作っています。少し待ってね');
+      return reply(room);
+    }
     if (!p || !p.hints[lv - 1]) return fail('ヒントをえらんでね');
     if (!room.hints.includes(lv)) {
       room.hints.push(lv);

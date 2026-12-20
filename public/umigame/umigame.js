@@ -593,7 +593,7 @@
     ol.textContent = '';
     hints.forEach((h) => {
       const li = el('li');
-      li.appendChild(el('span', 'hl l' + h.level, 'ヒント' + h.level));
+      li.appendChild(el('span', 'hl l' + Math.min(3, h.level) + (h.extra ? ' ex' : ''), 'ヒント' + h.level));
       li.appendChild(el('span', '', h.text));
       ol.appendChild(li);
     });
@@ -628,10 +628,11 @@
     list.forEach((h) => {
       const row = el('div', 'hs-row' + (h.sent ? ' sent' : ''));
       const top = el('div', 'hs-top');
-      top.appendChild(el('span', 'hl l' + h.level, 'ヒント' + h.level + (h.level === 1 ? '（やさしい）' : h.level === 3 ? '（答えに近い）' : '')));
-      const btn = el('button', h.sent ? 'ghost' : 'primary' + (S.hintArmed === h.level ? ' armed' : ''), h.sent ? '送信済み' : S.hintArmed === h.level ? 'もう一度押して送る' : '送る');
+      top.appendChild(el('span', 'hl l' + Math.min(3, h.level) + (h.extra ? ' ex' : ''), 'ヒント' + h.level + (h.level === 1 ? '（やさしい）' : h.level === 3 ? '（答えに近い）' : h.extra ? '（追加）' : '')));
+      const btn = el('button', h.sent ? 'ghost' : 'primary' + (S.hintArmed === h.level ? ' armed' : ''), h.sent ? '送信済み' : S.hintArmed === h.level ? 'もう一度押して送る' : h.make ? 'AIが作って送る' : '送る');
       btn.type = 'button';
-      btn.disabled = h.sent;
+      btn.disabled = h.sent || S.hintMaking === h.level;
+      if (S.hintMaking === h.level) btn.textContent = 'AIが作っています…';
       btn.addEventListener('click', () => sendHint(h.level));
       top.appendChild(btn);
       row.appendChild(top);
@@ -649,7 +650,10 @@
     }
     S.hintArmed = 0;
     clearTimeout(armTimer);
+    S.hintMaking = level;
+    renderHostHints();
     const d = await roomApi('hint', { level });
+    S.hintMaking = 0;
     if (!d.ok) { $('playErr').textContent = d.error; renderHostHints(); return; }
     applyRoom(d);
   }
