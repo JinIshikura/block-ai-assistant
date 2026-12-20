@@ -10,7 +10,7 @@ const at = (s) => Date.parse(s + '+09:00');
 
 // ---- 日程の計算 ----
 const c = Object.assign({}, C.DEFAULT_CFG);
-ok(c.mode === 'dates' && c.dates.length > 40 && c.dates[0].d === '2026-12-20' && c.dates.every((x) => x.s === '13:00' && x.e === '16:30'), '初期値はカレンダーの「プログラミング教室」（' + c.dates.length + '日・日曜 13:00〜16:30）');
+ok(c.mode === 'dates' && c.dates.length === 7 && c.dates[0].d === '2026-12-20' && c.dates[6].d === '2027-03-28' && c.dates.every((x) => x.s === '13:00' && x.e === '16:30'), '初期値はカレンダーの「プログラミング教室」3月分まで（' + c.dates.length + '日・日曜 13:00〜16:30）');
 ok(c.dates.every((x) => new Date(x.d + 'T00:00:00Z').getUTCDay() === 0), '初期値の日は、ぜんぶ日曜');
 ok(C.inClass(c, at('2026-12-20T13:00:00')) && C.inClass(c, at('2026-12-20T16:29:00')), '12/20 13:00〜16:29 は教室の時間');
 ok(!C.inClass(c, at('2026-12-20T12:59:00')) && !C.inClass(c, at('2026-12-20T16:30:00')), '始まる前・終わったあとはちがう');
