@@ -378,8 +378,8 @@ async function view(D, room, s, b) {
     ranking,
     me: { joined: !!me, team: me ? me.team : null, observer: observer(room, s.id), done: myDone },
     truth: (room.phase === 'ended' || myDone) && p ? p.truth : null,
-    // 先生（自分も遊ぶとき以外）には、ヒントの中身を送らない
-    hints: isHost && !room.host_plays ? [] : room.hints.filter((l) => allHints(p, room)[l - 1]).map((l) => ({ level: l, text: allHints(p, room)[l - 1], extra: !!p && l > p.hints.length })),
+    // 送ったヒントの中身は、先生にも生徒と同じように左がわに出る（送るボタンのところには中身を出さない）
+    hints: room.hints.filter((l) => allHints(p, room)[l - 1]).map((l) => ({ level: l, text: allHints(p, room)[l - 1], extra: !!p && l > p.hints.length })),
     // 先生には、ヒントの中身は見せない（何番を送ったかだけ）
     hostHints: isHost && p ? allHints(p, room).map((_, i) => ({ level: i + 1, sent: room.hints.includes(i + 1), extra: i >= p.hints.length }))
       .concat(room.hints.length >= p.hints.length && room.hints.length < MAX_HINTS ? [{ level: room.hints.length + 1, sent: false, extra: true, make: true }] : []) : null,
