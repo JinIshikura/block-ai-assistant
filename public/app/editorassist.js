@@ -166,13 +166,15 @@
     const bar = doc.createElement('div');
     bar.className = 'ea-bar' + (opt.light ? ' light' : '');
     if (opt.barAfter && opt.barAfter.parentNode) opt.barAfter.parentNode.insertBefore(bar, opt.barAfter.nextSibling);
-    const TIP = opt.tip || 'Ctrl+Space：入力候補　Ctrl+/：コメントにする　Tab：字下げ';
+    const TIP = opt.tip || 'Tab：字下げ（スペース4つ）　Shift+Tab：字下げをもどす　Ctrl+Space：入力候補　Ctrl+/：コメントにする';
 
     let applying = false;
     let items = [];
     let sel = 0;
     let popFrom = -1;
     let flash = null;
+    let tabTips = 0; // スペースで字下げしたときに Tab を教えた回数
+    let tabDone = 0; // Tab で字下げしたことを知らせた回数
     let lintMsg = null;
     let lintTimer = null;
 
@@ -541,6 +543,21 @@
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const ls = v.lastIndexOf('\n', st - 1) + 1;
       const u = unit();
+      // スペースキーで字下げしているときは、Tabキーを教える（スペース4つごとに、何回か）
+      if (e.key === ' ' && !e.shiftKey && st === en && lang() === 'py' && u === '    ' && tabTips < 6) {
+        const before = v.slice(ls, st);
+        if (/^ *$/.test(before) && (before.length + 1) % 4 === 0) {
+          tabTips++;
+          const n = (before.length + 1) / 4;
+          flash = { cls: 'fix', html: '💡 スペースを4回押すかわりに、<b>Tabキーを1回</b>押すと、スペース4つ分（1段）さがるよ' + (n > 1 ? '（' + n + '段なら Tab を' + n + '回）' : ''), until: Date.now() + 5000 };
+          setTimeout(() => { updateBar(); setTimeout(updateBar, 5100); }, 0);
+        }
+      }
+      if (e.key === 'Tab' && !e.shiftKey && tabDone < 2 && lang() === 'py' && u === '    ') {
+        tabDone++;
+        flash = { cls: 'fix', html: 'Tabキーで、スペース4つ分（1段）さげたよ。もどすときは Shift＋Tab', until: Date.now() + 3500 };
+        setTimeout(() => { updateBar(); setTimeout(updateBar, 3600); }, 0);
+      }
       if (e.key === 'Tab') {
         e.preventDefault();
         const multi = v.slice(st, en).includes('\n');

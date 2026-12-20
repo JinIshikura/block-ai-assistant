@@ -154,6 +154,7 @@
   .eb.stop { border-color: #E5484D; color: #FFB3B5; }
   .errline { background: rgba(229,72,77,.25); }
   .side { flex: 1 1 320px; max-width: 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .slide .body .em { color: #4B23A3; background: #EFE8FC; border-radius: 6px; padding: 1px 6px; font-weight: 800; }
   .stagebox { padding: 10px; display: flex; flex-direction: column; gap: 6px; }
   .stagefocus { border-radius: 10px; outline: none; border: 2px solid transparent; }
   .stagefocus:focus { border-color: #7C4FD0; }
@@ -425,7 +426,7 @@
   }
   const ERR_TIP = {
     colon: 'if・while・for・def や「〜とき」の行は、さいごに「:」（コロン）がいるよ。Scratchのブロックの、口がひらいているところだね。',
-    indent: '「:」で終わる行の下は、スペース4つ分さげて書くよ。さげた行が、ブロックの口の中に入る命令になるよ。',
+    indent: '「:」で終わる行の下は、スペース4つ分さげて書くよ。Tabキーを1回押すと、スペース4つ分（1段）さがるよ（2段なら2回、もどすときは Shift＋Tab）。さげた行が、ブロックの口の中に入る命令になるよ。',
     paren: '( と )、" と " は、かならずペアだよ。1つずつ指でおさえて数えてみよう。',
     eq: 'くらべるときは「==」、変数に入れるときは「=」だよ。if のうしろは「==」。',
     zen: '日本語入力のまま、数字や記号を打っていないかな？ 半角（英数）に切りかえて打ちなおそう。',
@@ -695,7 +696,14 @@
     el.slide.querySelector('.meta span').textContent = ls.title;
     el.slide.querySelector('.cnt').textContent = 'スライド ' + (slideIdx + 1) + ' / ' + ls.slides.length;
     el.slide.querySelector('h1').textContent = s.title;
-    String(s.text || '').split('\n').forEach((t) => { const p = document.createElement('p'); p.textContent = t; el.slide.querySelector('.body').appendChild(p); });
+    // 【 】でかこんだところは、目立たせる（例：【Tabキーを1回】）
+    String(s.text || '').split('\n').forEach((t) => {
+      const p = document.createElement('p');
+      String(t).split(/【(.+?)】/).forEach((part, k) => {
+        if (k % 2) { const b = document.createElement('strong'); b.className = 'em'; b.textContent = part; p.appendChild(b); } else if (part) p.appendChild(document.createTextNode(part));
+      });
+      el.slide.querySelector('.body').appendChild(p);
+    });
     // このスライドで初めて出てくる英語の意味
     if (window.BlockView && s.code) {
       const here = ls.id + ':' + i;
