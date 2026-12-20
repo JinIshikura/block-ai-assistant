@@ -150,6 +150,17 @@ export async function onRequestPost({ request, env }) {
     await env.USERS.put('cfg:monitor', JSON.stringify(c));
     return json({ ok: true, config: c, active: isActive(c), classTime: classTime(c), ai: aiAllowed(c), label: scheduleLabel(c) });
   }
+  if (b.action === 'latest') {
+    // 生徒ごとの、いちばん新しいスクショ（みんなの画面の一覧）
+    const D = await db(env);
+    if (!D) return fail('記録の保存先（D1 の MON）がまだ設定されていません', 503);
+    const r = await D.prepare('SELECT s.sid, s.date, s.t, s.url, s.title FROM shots s JOIN (SELECT sid, MAX(date || t) AS k FROM shots GROUP BY sid) m ON s.sid = m.sid AND (s.date || s.t) = m.k').all();
+    const latest = (r.results || []).map((x) => {
+      const at = Date.parse(x.date + 'T' + x.t.slice(0, 2) + ':' + x.t.slice(2, 4) + ':' + x.t.slice(4, 6) + '+09:00');
+      return { id: x.sid, date: x.date, time: x.t.slice(0, 2) + ':' + x.t.slice(2, 4), at, key: x.sid + '/' + x.date + '/' + x.t, url: x.url, title: x.title };
+    });
+    return json({ ok: true, latest, now: Date.now(), active: isActive(cfg) });
+  }
   const id = String(b.id || '');
   if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id) && b.action !== 'img') return fail('生徒のIDがおかしいです');
   const D = await db(env);

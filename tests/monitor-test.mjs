@@ -89,3 +89,13 @@ await M({ action: 'setConfig', day: d.getUTCDay(), start: '00:00', end: '23:59',
 sql.prepare("INSERT INTO shots (sid, date, t, url, title, img) VALUES ('kid1', '2020-01-01', '100000', '', '', x'00')").run();
 r = await M({ action: 'days', id: 'kid1' }, T);
 ok(!r.days.includes('2020-01-01') && shotCount() === 1, '30日より古いスクショは消す');
+// みんなの画面：生徒ごとのいちばん新しいスクショ
+sql.prepare('INSERT INTO shots (sid, date, t, url, title, img) VALUES (?, ?, ?, ?, ?, ?)').run('kid2', '2026-12-01', '130500', 'https://scratch.mit.edu/', 'old', new Uint8Array([1]));
+sql.prepare('INSERT INTO shots (sid, date, t, url, title, img) VALUES (?, ?, ?, ?, ?, ?)').run('kid2', '2026-12-01', '131000', 'https://scratch.mit.edu/', 'new', new Uint8Array([1]));
+r = await M({ action: 'latest' }, T);
+const k2 = r.ok && r.latest.find((x) => x.id === 'kid2');
+ok(r.ok && r.latest.length === 2 && k2 && k2.title === 'new' && k2.time === '13:10' && k2.key === 'kid2/2026-12-01/131000' && k2.at === Date.parse('2026-12-01T13:10:00+09:00'), 'みんなの画面：生徒ごとに、いちばん新しいスクショを1枚ずつ返す');
+r = await M({ action: 'img', key: k2.key }, T);
+ok(r.img, 'そのスクショの画像を見られる');
+r = await M({ action: 'latest' }, S);
+ok(r.status === 403, '生徒はみんなの画面を見られない');

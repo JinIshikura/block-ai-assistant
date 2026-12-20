@@ -84,6 +84,18 @@
     </form>
   </section>
 
+  <section class="card admin hidden allshots">
+    <div class="row" style="align-items:center;justify-content:space-between;gap:8px">
+      <h2 style="margin:0">みんなの画面（いちばん新しいスクショ）</h2>
+      <div class="row" style="align-items:center;gap:10px;flex:0 0 auto">
+        <span class="note asinfo"></span>
+        <label style="flex-direction:row;align-items:center;gap:6px;min-height:0"><input class="asauto" type="checkbox" checked style="width:18px;height:18px;min-height:0"> 1分ごとに更新</label>
+        <button type="button" class="asload">更新</button>
+      </div>
+    </div>
+    <div class="note" style="margin:6px 0 10px">生徒全員の、いちばん新しいスクショです（教室の時間に1分おきに撮っています）。クリックすると大きく見られます。5分以上前のものは「古い」と出ます。</div>
+    <div class="asgrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px"></div>
+  </section>
   <section class="card admin hidden">
     <h2>生徒を追加する</h2>
     <form class="addf row">
@@ -233,6 +245,7 @@
     loadProgress();
     loadMonitor();
     loadAnalysis();
+    loadAllShots();
   }
 
   $('.loginf').addEventListener('submit', async (e) => {
@@ -258,6 +271,7 @@
     fillRepStudents();
     fillPick();
     pStatus();
+    loadAllShots();
   }
   function render() {
     const tb = $('.list');
@@ -444,6 +458,54 @@
     }
   });
   $('.zoomv').addEventListener('click', () => $('.zoomv').classList.add('hidden'));
+  // ---- みんなの画面（生徒ごとのいちばん新しいスクショ） ----
+  const shotUrl = {}; // key → 画像の URL（同じ画像は読みこみ直さない）
+  let asTimer = 0;
+  let asBusy = false;
+  async function loadAllShots() {
+    clearTimeout(asTimer);
+    if (asBusy) return;
+    asBusy = true;
+    try {
+      const d = await api({ action: 'latest' }, '/api/monitor');
+      const grid = $('.asgrid');
+      if (!d.ok) { grid.innerHTML = '<div class="msg ng">' + esc2(d.error || '読みこめませんでした') + '</div>'; return; }
+      const byId = {};
+      (d.latest || []).forEach((x) => { byId[x.id] = x; });
+      // 生徒一覧の順（シミュレーション用は最後）。一覧にいない ID のスクショも出す
+      const list = students.map((x) => ({ id: x.id, name: x.name, sim: x.sim }));
+      Object.keys(byId).forEach((id) => { if (!list.some((x) => x.id === id)) list.push({ id, name: id }); });
+      const now = d.now || Date.now();
+      $('.asinfo').textContent = (d.active ? '記録中' : '記録の時間外') + '・' + new Date().toTimeString().slice(0, 5) + ' に更新';
+      grid.innerHTML = '';
+      for (const st of list) {
+        const sh = byId[st.id];
+        const c = document.createElement('figure');
+        c.style.cssText = 'margin:0;border:1px solid #DDE1E8;border-radius:10px;overflow:hidden;background:#fff;display:flex;flex-direction:column';
+        const min = sh ? Math.max(0, Math.round((now - sh.at) / 60000)) : 0;
+        const old = sh && min >= 5;
+        const when = !sh ? 'まだありません' : (sh.date === new Date(now + 9 * 3600e3).toISOString().slice(0, 10) ? sh.time : sh.date.slice(5).replace('-', '/') + ' ' + sh.time) + '（' + (min < 1 ? 'いま' : min < 60 ? min + '分前' : Math.floor(min / 60) + '時間前') + '）';
+        c.innerHTML = '<figcaption style="display:flex;justify-content:space-between;gap:6px;align-items:baseline;padding:6px 10px;font-size:14px;border-bottom:1px solid #EEF0F3"><b>' + esc2(st.name || st.id) + (st.sim && !/シミュレーション/.test(st.name || '') ? ' <span class="note">シミュレーション用</span>' : '') + '</b><span style="font-size:12px;white-space:nowrap;color:' + (old ? '#B45309' : '#4B5563') + '">' + (old ? '古い・' : '') + esc2(when) + '</span></figcaption>' +
+          '<div style="aspect-ratio:16/10;background:#EEF0F3;display:flex;align-items:center;justify-content:center;color:#9CA3AF;font-size:13px' + (sh ? ';cursor:zoom-in' : '') + '">' + (sh ? '<img style="width:100%;height:100%;object-fit:cover;display:block' + (old ? ';opacity:.55' : '') + '" alt="">' : 'スクショなし') + '</div>' +
+          (sh ? '<div style="font-size:12px;padding:4px 10px;color:#4B5563;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="' + esc2(sh.url || '') + '">' + esc2(sh.title || sh.url || '') + '</div>' : '');
+        grid.appendChild(c);
+        if (!sh) continue;
+        const img = c.querySelector('img');
+        const show = (u) => { img.src = u; img.parentNode.addEventListener('click', () => { const z = $('.zoomv'); z.querySelector('img').src = u; z.classList.remove('hidden'); }); };
+        if (shotUrl[sh.key]) { show(shotUrl[sh.key]); continue; }
+        fetch('/api/monitor', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ action: 'img', key: sh.key }) })
+          .then(async (r) => { if (!r.ok) return; const u = URL.createObjectURL(await r.blob()); shotUrl[sh.key] = u; show(u); }).catch(() => {});
+      }
+      // 使わなくなった画像は捨てる
+      const keep = new Set(Object.values(byId).map((x) => x.key));
+      Object.keys(shotUrl).forEach((k) => { if (!keep.has(k)) { URL.revokeObjectURL(shotUrl[k]); delete shotUrl[k]; } });
+    } finally {
+      asBusy = false;
+      if ($('.asauto').checked) asTimer = setTimeout(() => { if (token && !document.hidden) loadAllShots(); else asTimer = setTimeout(loadAllShots, 5000); }, 60000);
+    }
+  }
+  $('.asload').addEventListener('click', loadAllShots);
+  $('.asauto').addEventListener('change', () => { clearTimeout(asTimer); if ($('.asauto').checked) loadAllShots(); });
   // ---- 生徒のPCでページを開く ----
   const pmsg = $('.pmsg'); pmsg.dataset.k = 'pmsg';
   let pTimer = 0;
