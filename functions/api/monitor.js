@@ -3,7 +3,7 @@
 //  POST /api/monitor { action, ... } … 生徒：shot / away、先生：days / list / img / setConfig
 //  保存：スクショと離れた記録は D1（バインド名 MON。カード登録なしで使える）、設定は KV（USERS）。30日で消す
 import { getSession, getUser } from '../../lib/auth.js';
-import { jst, getClassCfg as getCfg, inClass as isActive } from '../../lib/classtime.js';
+import { jst, getClassCfg as getCfg, inClass as isActive, classTime, aiAllowed, scheduleLabel, nextClass, DEFAULT_DATES } from '../../lib/classtime.js';
 
 const KEEP_DAYS = 30;
 const DAY_JP = ['日', '月', '火', '水', '木', '金', '土'];
@@ -41,7 +41,7 @@ export async function onRequestGet({ request, env }) {
   if (url.searchParams.get('action') !== 'config') return fail('知らない操作です');
   if (!env.USERS) return json({ ok: true, active: false, reason: 'not-ready' });
   const cfg = await getCfg(env);
-  return json({ ok: true, active: isActive(cfg), classTime: isActive(Object.assign({}, cfg, { enabled: true })), shots: !!env.MON, day: cfg.day, start: cfg.start, end: cfg.end, awaySec: cfg.awaySec, label: '毎週' + DAY_JP[cfg.day] + '曜 ' + cfg.start + '〜' + cfg.end });
+  return json({ ok: true, active: isActive(cfg), classTime: classTime(cfg), ai: aiAllowed(cfg), shots: !!env.MON, day: cfg.day, start: cfg.start, end: cfg.end, awaySec: cfg.awaySec, next: nextClass(cfg), label: scheduleLabel(cfg) });
 }
 
 export async function onRequestPost({ request, env }) {
@@ -117,13 +117,38 @@ export async function onRequestPost({ request, env }) {
     const got = JSON.parse((await env.USERS.get('cmdack:' + c.id)) || '[]');
     return json({ ok: true, cmd: c, acked: got, active: Date.now() <= c.until });
   }
-  if (b.action === 'getConfig') return json({ ok: true, config: cfg, active: isActive(cfg), shots: !!env.MON });
+  if (b.action === 'getConfig') return json({ ok: true, config: cfg, active: isActive(cfg), classTime: classTime(cfg), ai: aiAllowed(cfg), label: scheduleLabel(cfg), shots: !!env.MON, calendarDates: DEFAULT_DATES.length });
   if (b.action === 'setConfig') {
-    const c = { day: Number(b.day), start: String(b.start || ''), end: String(b.end || ''), awaySec: Number(b.awaySec), enabled: b.enabled !== false };
+    // 決め方：指定がなければ、曜日と時間が来たら毎週、そうでなければ今のまま
+    const mode = b.mode === 'weekly' || b.mode === 'dates' ? b.mode : (b.day !== undefined && !Array.isArray(b.dates) ? 'weekly' : cfg.mode);
+    const c = {
+      mode,
+      day: Number(b.day ?? cfg.day), start: String(b.start || cfg.start), end: String(b.end || cfg.end),
+      awaySec: Number(b.awaySec ?? cfg.awaySec), enabled: b.enabled !== false,
+      ai: ['class', 'always', 'off'].includes(b.ai) ? b.ai : (cfg.ai || 'class'),
+      dates: cfg.dates
+    };
+    if (b.resetDates) c.dates = DEFAULT_DATES;
+    else if (Array.isArray(b.dates)) {
+      if (b.dates.length > 400) return fail('日程は400日分までです');
+      const seen = new Set();
+      const list = [];
+      for (const x of b.dates) {
+        const d = String(x && x.d || '');
+        const st = String(x && x.s || '');
+        const en = String(x && x.e || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || isNaN(Date.parse(d + 'T00:00:00Z'))) return fail('日付の形がおかしいです：' + d);
+        if (!validHm(st) || !validHm(en) || st >= en) return fail(d + ' の時間を正しく入れてください（終わりは始まりより後）');
+        if (seen.has(d)) return fail(d + ' が2回入っています');
+        seen.add(d);
+        list.push({ d, s: st, e: en });
+      }
+      c.dates = list.sort((p, q) => (p.d < q.d ? -1 : 1));
+    }
     if (!(c.day >= 0 && c.day <= 6) || !validHm(c.start) || !validHm(c.end) || c.start >= c.end) return fail('曜日と時間を正しく入れてください（終わりは始まりより後）');
     if (!(c.awaySec >= 10 && c.awaySec <= 1800)) return fail('離れたと判定する時間は10〜1800秒にしてください');
     await env.USERS.put('cfg:monitor', JSON.stringify(c));
-    return json({ ok: true, config: c, active: isActive(c) });
+    return json({ ok: true, config: c, active: isActive(c), classTime: classTime(c), ai: aiAllowed(c), label: scheduleLabel(c) });
   }
   const id = String(b.id || '');
   if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id) && b.action !== 'img') return fail('生徒のIDがおかしいです');

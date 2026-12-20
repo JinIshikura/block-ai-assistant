@@ -24,7 +24,7 @@ const T = (await A({ action: 'login', id: 'sensei', password: 'pw-123456' })).to
 const made = await A({ action: 'create', students: [{ id: 'kid1', name: 'たろう', password: 'abc123' }] }, T);
 const S = (await A({ action: 'login', id: 'kid1', password: 'abc123' })).token;
 let r = await (await monGet({ request: new Request('https://x.pages.dev/api/monitor?action=config'), env })).json();
-ok(r.ok && r.day === 0 && r.start === '10:00' && /日曜/.test(r.label), '最初の設定は日曜 10:00〜12:00: ' + r.label);
+ok(r.ok && r.start === '13:00' && r.end === '16:30' && /(教室|日曜)/.test(r.label), '最初の設定は、カレンダーの教室の日（日曜 13:00〜16:30）: ' + r.label);
 r = await M({ action: 'setConfig', day: 9, start: '10:00', end: '09:00', awaySec: 60 }, T);
 ok(!r.ok, 'おかしな設定は保存しない');
 r = await M({ action: 'setConfig', day: 0, start: '10:00', end: '12:00', awaySec: 60 }, S);

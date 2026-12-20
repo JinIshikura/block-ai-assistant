@@ -2,6 +2,7 @@
 // APIキーはCloudflareのシークレット ANTHROPIC_API_KEY にだけ保存する。
 // 使えるのは、ログインした人（生徒・先生）か、教室コード（シークレット CLASS_CODE）を知っているPCだけ。
 import { getSession, getUser } from '../../lib/auth.js';
+import { getClassCfg, aiAllowed, nextClass, classLabel } from '../../lib/classtime.js';
 const ALLOWED_MODELS = ['claude-sonnet-5-5', 'claude-haiku-5-5'];
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const MAX_TOKENS = 16000;
@@ -27,10 +28,25 @@ export async function onRequestPost({ request, env }) {
   if (origin && origin !== self) return err('このサーバーのページからだけ使えます', 403);
   if (!env.ANTHROPIC_API_KEY) return err('NO_SERVER_KEY', 503);
   let allowed = false;
+  let free = false; // いつでも使える人（先生・シミュレーション用の生徒）
   const sess = await getSession(env, request);
-  if (sess) allowed = sess.role === 'teacher' || !!(await getUser(env, sess.id));
+  if (sess) {
+    if (sess.role === 'teacher') { allowed = true; free = true; } else {
+      const u = await getUser(env, sess.id);
+      allowed = !!u;
+      free = !!(u && u.sim);
+    }
+  }
   if (!allowed && env.CLASS_CODE) allowed = sameText(request.headers.get('x-class-code') || '', env.CLASS_CODE);
   if (!allowed) return err(request.headers.get('authorization') ? 'LOGIN_EXPIRED' : '教室コードがちがいます', 401);
+  // 生徒の AI は、先生が管理画面で決めた時間だけ（初期値：教室の日の時間）
+  if (!free && env.USERS) {
+    const cfg = await getClassCfg(env);
+    if (!aiAllowed(cfg)) {
+      const n = cfg.ai === 'off' ? null : nextClass(cfg);
+      return err('AIは教室の時間だけ使えます。' + (n ? '次は ' + classLabel(n) + ' です。' : ''), 403);
+    }
+  }
 
   const size = Number(request.headers.get('content-length') || 0);
   if (size > MAX_BODY) return err('送るデータが大きすぎます', 413);
