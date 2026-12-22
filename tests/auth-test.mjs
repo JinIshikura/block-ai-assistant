@@ -63,8 +63,12 @@ ok(r.ok && r.skipped, '先生がためしても記録しない');
 // AIの中継
 globalThis.fetch = async () => new Response('{}', { status: 200 });
 const creq = (h) => new Request('https://x.pages.dev/api/claude', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, h), body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }] }) });
+store.set('cfg:monitor', JSON.stringify({ mode: 'dates', dates: [], ai: 'class' })); // 教室の日ではない
 let c = await claude({ request: creq({ authorization: 'Bearer ' + S }), env });
-ok(c.status === 200, 'ログインした生徒はAIを使える');
+ok(c.status === 403, '教室の時間の外では、生徒はAIを使えない');
+store.set('cfg:monitor', JSON.stringify({ mode: 'dates', dates: [], ai: 'always' }));
+c = await claude({ request: creq({ authorization: 'Bearer ' + S }), env });
+ok(c.status === 200, '使える時間なら、ログインした生徒はAIを使える');
 c = await claude({ request: creq({}), env });
 ok(c.status === 401, 'ログインしていないと使えない（教室コードもなし）');
 r = await call({ action: 'delete', id: 'kids01' }, T);
