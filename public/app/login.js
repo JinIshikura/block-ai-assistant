@@ -53,7 +53,7 @@
       <label class="show"><input type="checkbox" class="showpw"> パスワードを表示する</label>
       <div class="err"></div>
       <button class="go" type="submit">ログイン</button>
-      <p style="font-size:12px;margin:0">教室の時間（先生が決めた時間）だけ、学習のようすを知るために、ブラウザの画面・Scratchからはなれた時間・学習や作品づくりのようす・AIへの質問を記録します。それ以外の時間は記録しません。</p>
+      <p style="font-size:12px;margin:0">教室の時間（先生が決めた時間）だけ、学習のようすを知るために、ブラウザの画面・Scratchからはなれた時間・学習や作品づくりのようす・AIへの質問を記録します。それ以外の時間は記録しません。ただし、いまログイン中かどうかは先生に見えます（最後の時刻だけを使い、10分で消えます）。アクティビティの成績と称号は残ります。</p>
       <button class="sub back" type="button"></button>
     </form>
     <form class="box f-change" hidden autocomplete="off">
@@ -135,7 +135,24 @@
     done();
   });
 
+  // オンラインの合図：ログイン中の生徒が「いまいるよ」と1分おきに知らせる（アクティビティの参加者募集で、だれがいるかを先生に見せるため）
+  //  - サーバーには最後の1回の時刻とページの種類だけが残り、10分で消える
+  const PAGE = (() => { const d = location.pathname.split('/')[1]; return d === 'app' ? 'scratch' : d === 'lock' ? '' : d || 'portal'; })();
+  let pinged = 0;
+  async function ping(bye) {
+    if (!PAGE || !token || !user || user.role !== 'student') return;
+    // 教室の時間の外に「新しいタブ」として開いただけのポータルからは送らない
+    if (/\b(chk|off)\b/.test(document.documentElement.className)) return;
+    if (!bye && Date.now() - pinged < 15000) return;
+    pinged = bye ? 0 : Date.now();
+    try { await fetch('/api/extras', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ action: 'ping', page: PAGE, hidden: document.hidden, bye: !!bye }) }); } catch (e) { /* noop */ }
+  }
+  window.addEventListener('blockai-auth', () => ping());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ping(); });
+  setInterval(() => ping(), 60000);
+
   async function logout() {
+    await ping(true);
     if (token) { try { await api({ action: 'logout' }); } catch (e) { /* noop */ } }
     token = ''; user = null; save(); notify();
     if (enabled) showLogin('ログアウトしました。');

@@ -10,6 +10,8 @@ import { getSession } from '../../lib/auth.js';
 import { PROBLEMS, publicProblem } from '../../lib/umigame-problems.js';
 import { guestTable, newInvite, cleanName, newGuest, getGuest } from '../../lib/guest.js';
 import { askJSON } from '../../lib/ai.js';
+import { titlesOf } from '../../lib/records.js';
+import { finishRow } from '../../lib/afterplay.js';
 
 const MODEL = 'claude-sonnet-5-5';
 const FALLBACK_MODEL = 'claude-haiku-5-5';
@@ -323,6 +325,9 @@ async function view(D, room, s, b) {
   const p = await getProblem(D, room.problem);
   const M = p ? p.steps.length : 1;
   const players = await all(D, 'SELECT * FROM ug_players WHERE rid = ? ORDER BY joined', room.rid);
+  // 終わったら、自己ベスト・クラスの記録・称号をつける（1問につき1度だけ）
+  if (room.phase === 'ended') await finishRow(D, 'umigame', room.key, room.rid);
+  const titles = await titlesOf(D, players.map((x) => x.uid));
   const found = {};
   (await all(D, 'SELECT scope, COUNT(*) AS c FROM ug_found WHERE rid = ? GROUP BY scope', room.rid)).forEach((r) => { found[r.scope] = r.c; });
   const qs = {};
@@ -351,7 +356,7 @@ async function view(D, room, s, b) {
     ranking = players.map((x) => {
       const done = x.done_time != null ? { time: x.done_time, questions: x.done_q, guesses: x.done_g, hints: x.done_h } : null;
       if (x.uid === s.id) myDone = done;
-      return hide({ name: x.name, role: x.role, me: x.uid === s.id, progress: prog('u:' + x.uid, !!done), questions: qs['u:' + x.uid] || 0, done }, 'u:' + x.uid);
+      return hide({ name: x.name, title: titles[x.uid] || '', role: x.role, me: x.uid === s.id, progress: prog('u:' + x.uid, !!done), questions: qs['u:' + x.uid] || 0, done }, 'u:' + x.uid);
     });
   }
   ranking.forEach((x, i) => { x.order = i; });
@@ -374,7 +379,7 @@ async function view(D, room, s, b) {
     limitSec: room.limit_sec || 0, afterSec: room.after_sec || 0, autoHint: !!room.auto_hint,
     deadline: deadlineOf(room, firstDone(ranking)),
     problem: p ? publicProblem(p, room.phase !== 'waiting') : autoInfo(room.problem),
-    players: players.map((x) => ({ name: x.name, role: x.role, me: x.uid === s.id, team: x.team })),
+    players: players.map((x) => ({ name: x.name, title: titles[x.uid] || '', role: x.role, me: x.uid === s.id, team: x.team })),
     ranking,
     me: { joined: !!me, team: me ? me.team : null, observer: observer(room, s.id), done: myDone },
     truth: (room.phase === 'ended' || myDone) && p ? p.truth : null,
@@ -697,6 +702,7 @@ export async function onRequestPost({ request, env }) {
     if (!host) return fail('問題を変えられるのは、部屋をつくった先生だけです', 403);
     const np = String(b.problemId) in AUTO ? autoInfo(b.problemId) : await getProblem(D, b.problemId);
     if (!np) return fail('問題をえらんでね');
+    if (room.phase !== 'waiting') await finishRow(D, 'umigame', room.key, room.rid);
     const rid = newRid();
     await run(D, 'INSERT OR IGNORE INTO ug_players (rid, uid, name, role, team, joined) SELECT ?, uid, name, role, NULL, ? FROM ug_players WHERE rid = ?', rid, Date.now(), room.rid);
     Object.assign(room, { rid, problem: np.id, phase: 'waiting', start_at: 0, ended_at: 0, hints: [], extra: [] });

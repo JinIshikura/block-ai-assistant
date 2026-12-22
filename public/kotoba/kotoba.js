@@ -102,7 +102,7 @@
     ps.forEach((p, i) => {
       const li = el('li', (p.me ? 'me ' : '') + (i === 0 && p.score > 0 ? 'r1' : ''));
       li.appendChild(el('span', 'no', String(i + 1)));
-      li.appendChild(el('span', 'nm', p.name));
+      li.appendChild(window.Extras.pill(el('span', 'nm', p.name), p.title));
       li.appendChild(el('span', 'pt', String(p.score)));
       box.appendChild(li);
     });

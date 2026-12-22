@@ -32,7 +32,7 @@
   function cleanUrl() { if (location.search) history.replaceState(null, '', location.pathname); }
   function guestHeader() { $('userName').textContent = GUEST.name + ' さん（ゲスト）'; $('logoutBtn').hidden = false; $('logoutBtn').textContent = '退出'; $('createBox').hidden = true; }
   function showGuest(msg) {
-    stopPoll(); S.room = null;
+    S.room = null; stopPoll();
     show('guestjoin');
     $('gjWord').textContent = INV ? INV.word : '';
     $('gjErr').textContent = msg || '';
@@ -43,7 +43,7 @@
   function guestLeave(msg) {
     GUEST = null; saveGuest();
     if (INV) { showGuest(msg); return; }
-    stopPoll(); S.room = null;
+    S.room = null; stopPoll();
     show('');
     $('userName').textContent = ''; $('logoutBtn').hidden = true; $('leaveBtn').hidden = true; $('roomTag').hidden = true;
     $('boot').hidden = false;
@@ -156,8 +156,8 @@
   // ------------------------------------------------------------ ロビー
   function toLobby(msg) {
     if (isGuest()) { guestLeave(msg); return; }
-    stopPoll();
     S.room = null; S.word = ''; S.rid = '';
+    stopPoll();
     try { sessionStorage.removeItem('ug:word'); } catch (e) { /* noop */ }
     $('roomTag').hidden = true;
     $('leaveBtn').hidden = true;
@@ -414,6 +414,7 @@
     $('roomTag').textContent = 'あいことば：' + room.word;
     $('leaveBtn').hidden = isGuest();
     render();
+    window.Extras.update({ word: room.word, rid: room.rid, phase: room.phase, finished: room.phase === 'ended' || room.allDone, isHost: room.isHost, rosterAfter: $('waitPlayers') });
     startPoll();
   }
   function applyLogs(d, skip) {
@@ -440,7 +441,7 @@
       else if (d.status === 404) toLobby('部屋が見つからなくなりました（時間が切れたかもしれません）');
     }, POLL);
   }
-  function stopPoll() { if (S.poll) clearInterval(S.poll); S.poll = 0; }
+  function stopPoll() { if (S.poll) clearInterval(S.poll); S.poll = 0; if (!S.room) window.Extras.leave(); }
   $('leaveBtn').addEventListener('click', () => toLobby());
   $('logoutBtn').addEventListener('click', () => { if (isGuest()) { guestLeave(); return; } toLobby(); window.BlockAuth.logout(); });
 
@@ -455,6 +456,7 @@
     const c = el('span', 'chip' + (p.me ? ' me' : '') + (p.role === 'teacher' ? ' teacher' : ''));
     c.appendChild(el('span', 'av', (p.name || '?').slice(0, 1)));
     c.appendChild(el('span', '', label(p)));
+    window.Extras.pill(c, p.title);
     return c;
   }
   function renderWaiting() {
@@ -564,7 +566,7 @@
       const li = el('li', (p.me ? 'me ' : '') + (p.rank ? 'r' + p.rank + ' done' : ''));
       li.appendChild(el('span', 'no', p.rank ? String(p.rank) : '–'));
       const nm = el('span', 'nm');
-      if (r.mode === 'team') { const dot = el('span', 'tdot'); dot.style.background = p.color; nm.appendChild(dot); nm.appendChild(document.createTextNode(p.name)); } else nm.textContent = label(p);
+      if (r.mode === 'team') { const dot = el('span', 'tdot'); dot.style.background = p.color; nm.appendChild(dot); nm.appendChild(document.createTextNode(p.name)); } else { nm.textContent = label(p); window.Extras.pill(nm, p.title); }
       li.appendChild(nm);
       if (p.done) {
         const tm = el('span', 'tm', fmt(p.done.time, true));
@@ -943,6 +945,7 @@
   }
 
   // ------------------------------------------------------------ はじめ
+  window.Extras.init({ game: 'umigame', guest: () => (GUEST ? GUEST.token : ''), confetti });
   window.addEventListener('blockai-auth', (e) => onAuth(e.detail && e.detail.user));
   window.BlockAuth.ready.then(() => {
     if (!window.BlockAuth.enabled) { $('bootMsg').textContent = 'ログインのしくみが設定されていないため、使えません（先生に連絡してね）'; return; }

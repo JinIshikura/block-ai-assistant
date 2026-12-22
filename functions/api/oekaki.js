@@ -9,6 +9,8 @@
 import { getSession } from '../../lib/auth.js';
 import { normWord, validWord } from './umigame.js';
 import { FALLBACK_TOPICS } from '../../lib/oekaki-topics.js';
+import { titlesOf } from '../../lib/records.js';
+import { finishRow } from '../../lib/afterplay.js';
 import { guestTable, newInvite, cleanName, newGuest, getGuest } from '../../lib/guest.js';
 
 const MODEL = 'claude-sonnet-5-5';
@@ -255,6 +257,9 @@ const roundOpen = (room, round) => room.phase === 'ended' || round < room.round 
 // ---------------------------------------------------------------- 画面に渡す形
 async function view(D, room, s, b) {
   const players = await all(D, 'SELECT * FROM ok_players WHERE rid = ? ORDER BY joined', room.rid);
+  // 終わったら、自己ベスト・クラスの記録・称号をつける（1回のゲームにつき1度だけ）
+  if (room.phase === 'ended') await finishRow(D, 'oekaki', room.key, room.rid);
+  const titles = await titlesOf(D, players.map((x) => x.uid));
   const correct = new Map((await all(D, 'SELECT uid, points FROM ok_correct WHERE rid = ? AND round = ?', room.rid, room.round || 0)).map((x) => [x.uid, x.points]));
   const isHost = room.host_id === s.id;
   const observer = watching(room, s.id);
@@ -266,7 +271,7 @@ async function view(D, room, s, b) {
   const t = room.topic;
   const showTopic = !!t && (isDrawer || observer || room.state === 'reveal' || room.phase === 'ended' || correct.has(s.id));
   const ranking = players.filter((x) => !watching(room, x.uid)).map((x) => ({
-    name: x.name, score: x.score, me: x.uid === s.id, drawer: room.phase === 'playing' && x.uid === room.drawer_id,
+    name: x.name, title: titles[x.uid] || '', score: x.score, me: x.uid === s.id, drawer: room.phase === 'playing' && x.uid === room.drawer_id,
     correct: correct.has(x.uid), gained: correct.get(x.uid) || 0,
     drawn: room.order.indexOf(x.uid) >= 0 && room.order.indexOf(x.uid) < (room.round || 0) - (room.phase === 'ended' ? 0 : 1)
   }));
@@ -290,7 +295,7 @@ async function view(D, room, s, b) {
       topic: showTopic ? t.word : null, reading: showTopic ? t.reading : null,
       hidden: !!t && !showTopic, first: t && !showTopic ? firstHint(t.reading, ratio) : null,
       myCorrect: correct.has(s.id) ? correct.get(s.id) : null,
-      correctCount: correct.size, players: players.map((x) => ({ name: x.name, role: x.role, me: x.uid === s.id }))
+      correctCount: correct.size, players: players.map((x) => ({ name: x.name, title: titles[x.uid] || '', role: x.role, me: x.uid === s.id }))
     },
     ranking,
     answers: room.round && room.state === 'reveal' ? await roundAnswers(D, room, room.round, room.drawer_id) : null,
@@ -414,6 +419,7 @@ export async function onRequestPost({ request, env }) {
   }
   if (action === 'again') {
     if (!host) return fail('先生だけが使えます', 403);
+    if (room.phase !== 'waiting') await finishRow(D, 'oekaki', room.key, room.rid);
     const rid = newRid();
     await run(D, 'INSERT OR IGNORE INTO ok_players (rid, uid, name, role, joined, score) SELECT ?, uid, name, role, ?, 0 FROM ok_players WHERE rid = ?', rid, Date.now(), room.rid);
     await run(D, "UPDATE ok_rooms SET rid = ?, phase = 'waiting', round = 0, order_json = '[]', topics_json = '[]', drawer_id = '', topic_json = NULL, state = 'waiting', round_start = 0, round_end = 0, reveal_until = 0 WHERE key = ?", rid, n);

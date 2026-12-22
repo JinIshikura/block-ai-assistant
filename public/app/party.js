@@ -218,7 +218,7 @@
   }
   function guestHeader() { $('ptUser').textContent = GUEST.name + ' さん（ゲスト）'; $('ptLogout').hidden = false; $('ptLogout').textContent = '退出'; $('ptCreate').hidden = true; }
   function showGuest(msg) {
-    stopPoll(); S.room = null;
+    S.room = null; stopPoll();
     show('ptGuest');
     $('ptGjWord').textContent = INV ? INV.word : '';
     $('ptGjErr').textContent = msg || '';
@@ -229,14 +229,14 @@
   function guestLeave(msg) {
     GUEST = null; saveGuest();
     if (INV) { showGuest(msg); return; }
-    stopPoll(); S.room = null; show('');
+    S.room = null; stopPoll(); show('');
     $('ptUser').textContent = ''; $('ptLogout').hidden = true; $('ptLeave').hidden = true; $('ptRoomTag').hidden = true;
     $('ptBootMsg').textContent = msg || 'ゲームから退出しました。また招待リンクから参加できます。';
   }
   function toLobby(msg) {
     if (isGuest()) { guestLeave(msg); return; }
-    stopPoll();
     S.room = null; S.word = ''; S.rid = '';
+    stopPoll();
     try { sessionStorage.removeItem(WKEY()); } catch (e) { /* noop */ }
     $('ptRoomTag').hidden = true; $('ptLeave').hidden = true; $('ptCount').hidden = true;
     show('ptLobby');
@@ -266,6 +266,7 @@
     $('ptLeave').hidden = isGuest();
     if (r.phase === 'waiting') renderWaiting(r);
     else { show('ptPlay'); $('ptCount').hidden = true; C.render(r, d); }
+    window.Extras.update({ word: r.word, rid: r.rid, phase: r.phase, finished: r.phase === 'ended', isHost: r.isHost, rosterAfter: $('ptWaitPlayers') });
     startPoll();
   }
   function inviteUrl(r) { return location.origin + location.pathname + '?join=' + encodeURIComponent(r.word) + '&key=' + r.invite; }
@@ -287,6 +288,7 @@
       const c = el('span', 'chip' + (p.me ? ' me' : '') + (p.watching ? ' teacher' : ''));
       c.appendChild(el('span', 'av', (p.name || '?').slice(0, 1)));
       c.appendChild(el('span', '', p.name + (p.watching ? '（見守り）' : '')));
+      window.Extras.pill(c, p.title);
       box.appendChild(c);
     });
     $('ptWaitHost').hidden = !r.isHost;
@@ -308,7 +310,7 @@
       else if (d.status === 404) toLobby('部屋が見つからなくなりました（時間が切れたかもしれません）');
     }, want);
   }
-  function stopPoll() { if (S.poll) clearInterval(S.poll); S.poll = 0; }
+  function stopPoll() { if (S.poll) clearInterval(S.poll); S.poll = 0; if (!S.room) window.Extras.leave(); }
 
   // ------------------------------------------------------------ ボタン
   function wire() {
@@ -375,6 +377,7 @@
     if (INV && GUEST && GUEST.key !== INV.key) GUEST = null;
     build();
     wire();
+    window.Extras.init({ game: C.game, guest: () => (GUEST ? GUEST.token : ''), confetti });
     window.addEventListener('blockai-auth', (e) => onAuth(e.detail && e.detail.user));
     window.BlockAuth.ready.then(() => {
       if (!window.BlockAuth.enabled) { $('ptBootMsg').textContent = 'ログインのしくみが設定されていないため、使えません（先生に連絡してね）'; return; }

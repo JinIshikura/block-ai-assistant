@@ -5,6 +5,7 @@ import {
 } from '../../lib/auth.js';
 import { logAct, bumpStat, ERR_KINDS, jstDate } from '../../lib/activity.js';
 import { getClassCfg, inClass } from '../../lib/classtime.js';
+import { forget } from '../../lib/records.js';
 
 function json(obj, status, cookie) {
   const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
@@ -160,6 +161,7 @@ export async function onRequestPost({ request, env }) {
     if (!(await getUser(env, id))) return fail('その生徒はいません', 404);
     await env.USERS.delete('u:' + id);
     await env.USERS.delete('p:' + id);
+    await forget(env.MON, id); // 称号・自己ベスト・クラスの記録も消す
     return json({ ok: true });
   }
   return fail('知らない操作です');

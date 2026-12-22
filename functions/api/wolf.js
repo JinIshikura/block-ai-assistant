@@ -7,6 +7,7 @@ import { party, fail, shuffle } from '../../lib/party.js';
 import { normWord } from './umigame.js';
 import { check } from './oekaki.js';
 import { askJSON } from '../../lib/ai.js';
+import { wolfGame } from '../../lib/afterplay.js';
 
 const READY = 5000;
 const VOTE_MS = 60000;
@@ -224,7 +225,10 @@ function settle(s, winner, why, fx, ctx) {
   s.winner = winner;
   s.why = why;
   const winners = s.order.filter((u) => (winner === 'wolf') === s.wolves.includes(u));
-  fx.push(async () => { for (const u of winners) await ctx.addScore(u, 1); });
+  fx.push(async () => {
+    for (const u of winners) await ctx.addScore(u, 1);
+    await wolfGame(ctx.D, ctx.room, s, await ctx.players());
+  });
 }
 async function finish(ctx, text) {
   const st = ctx.room.state;

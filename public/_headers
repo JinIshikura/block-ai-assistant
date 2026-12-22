@@ -41,6 +41,9 @@
 /wolf/*
   Cache-Control: no-cache
 
+/titles/*
+  Cache-Control: no-cache
+
 /gentou/*
   Cache-Control: no-cache
 

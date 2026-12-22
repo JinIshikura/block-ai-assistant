@@ -93,7 +93,7 @@
     gb.textContent = '';
     g.givers.forEach((p) => {
       const li = el('li');
-      li.appendChild(el('span', '', p.name));
+      li.appendChild(window.Extras.pill(el('span', '', p.name), p.title));
       li.appendChild(el('span', 'badge ' + (p.done ? 'ok' : 'wait'), p.done ? '出した' : '考え中'));
       gb.appendChild(li);
     });
