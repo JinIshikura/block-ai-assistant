@@ -2812,6 +2812,9 @@
          "type": "code",
          "label": "左向き矢印キーで分けている",
          "fail": "if key_pressed(\"左向き矢印\"): を、右の if と同じ深さに書こう。",
+         "alts": [
+          "elif key_pressed(\"左向き矢印\"):"
+         ],
          "line": "if key_pressed(\"左向き矢印\"):",
          "indent": 2,
          "sprite": "ネコ"
@@ -2882,6 +2885,9 @@
          "type": "code",
          "label": "上向き矢印キーで分けている",
          "fail": "if key_pressed(\"上向き矢印\"): を、ほかの if と同じ深さに書こう。",
+         "alts": [
+          "elif key_pressed(\"上向き矢印\"):"
+         ],
          "line": "if key_pressed(\"上向き矢印\"):",
          "indent": 2,
          "sprite": "ネコ"
@@ -3069,6 +3075,9 @@
          "type": "code",
          "label": "下向き矢印キーで分けている",
          "fail": "if key_pressed(\"下向き矢印\"): を、ほかの if と同じ深さに書こう。",
+         "alts": [
+          "elif key_pressed(\"下向き矢印\"):"
+         ],
          "line": "if key_pressed(\"下向き矢印\"):",
          "indent": 2,
          "sprite": "ネコ"
@@ -3955,7 +3964,8 @@
          "label": "下に行ったかで分けている",
          "fail": "if y_position() < -170: を、change_y と同じ深さに書こう。",
          "alts": [
-          "if -170 > y_position():"
+          "if -170 > y_position():",
+          "if y_position() <= -170:"
          ],
          "line": "if y_position() < -170:",
          "indent": 2,
@@ -4235,6 +4245,9 @@
          "type": "code",
          "label": "ネコに触れたかで分けている",
          "fail": "if touching(\"ネコ\"): を、change_y と同じ深さに書こう。",
+         "alts": [
+          "elif touching(\"ネコ\"):"
+         ],
          "line": "if touching(\"ネコ\"):",
          "indent": 2,
          "sprite": "リンゴ"
@@ -4849,6 +4862,9 @@
          "type": "code",
          "label": "左の if が右の if の外にある",
          "fail": "左の if を、右の if と同じ深さ（2段）にしよう。",
+         "alts": [
+          "elif key_pressed(\"左向き矢印\"):"
+         ],
          "line": "if key_pressed(\"左向き矢印\"):",
          "indent": 2,
          "sprite": "ネコ"
@@ -5126,6 +5142,9 @@
          "type": "code",
          "label": "ネコに触れたかで分けている",
          "fail": "ネコに触れたかを調べる if を、ずっと の中に書こう。",
+         "alts": [
+          "elif touching(\"ネコ\"):"
+         ],
          "line": "if touching(\"ネコ\"):",
          "indent": 2,
          "sprite": "リンゴ"
@@ -5498,6 +5517,11 @@
          "type": "code",
          "label": "if で答えをくらべている",
          "fail": "if 答え == \"12\": を書こう（= ではなく ==）。",
+         "alts": [
+          "if 答え == \"12\":",
+          "if 答え != 12:",
+          "if 答え != \"12\":"
+         ],
          "line": "if 答え == 12:",
          "indent": 1,
          "sprite": "ネコ"
@@ -5632,6 +5656,7 @@
          ]
         }
        ],
+       "needInt": true,
        "uses": [
         {
          "code": "@when_flag_clicked\ndef script1():",
@@ -5813,6 +5838,7 @@
          ]
         }
        ],
+       "needInt": true,
        "uses": [
         {
          "code": "@when_flag_clicked\ndef script1():",
@@ -7206,7 +7232,7 @@
          "type": "code",
          "label": "ランダムな番号で取り出している",
          "fail": "ことば[random(0, 2)] で、ランダムに取り出そう（0から2）。",
-         "pattern": "ことば\\[random\\(0, 2\\)\\]",
+         "pattern": "random\\(0, 2\\)",
          "sprite": "ネコ"
         },
         {

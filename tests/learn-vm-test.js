@@ -55,13 +55,15 @@ async function judge(ex, code) {
   return out;
 }
 const ex = {}; course.steps.forEach((st) => st.lessons.forEach((l) => l.exercises.concat(l.extra || []).forEach((e) => { ex[e.id] = e; })));
-const answers = JSON.parse(fs.readFileSync(R + 'tests/answers.json', 'utf8')); // tools/course.py が作る
+const ALT = process.env.ALT; // 別の書き方のファイル（「l1e1#名前」→ コード）をためす
+const answers = JSON.parse(fs.readFileSync(ALT || R + 'tests/answers.json', 'utf8')); // tools/course.py が作る
 (async () => {
   vm.start();
   const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
   for (const id of Object.keys(answers).filter((k) => !only || only.test(k))) {
-    const e = ex[id];
+    const e = ex[id.split('#')[0]];
     const good = await judge(e, answers[id]);
+    if (ALT) { ok(good.every(Boolean), id + ' ' + JSON.stringify(good)); continue; }
     let bad;
     try { bad = await judge(e, e.starter[e.sprite]); } catch (err) { bad = ['parse error']; }
     const touch = false;

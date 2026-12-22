@@ -25,7 +25,7 @@ w.fetch = async (url, opt) => {
   const data = fs.readFileSync(R + decodeURIComponent(f));
   return new Response(data, { status: 200 });
 };
-for (const f of ['shim.js', 'login.js', 'codeconv.js', 'editorassist.js', 'blockview.js', 'learn.js', 'app.js']) w.eval(fs.readFileSync(R + 'app/' + f, 'utf8'));
+for (const f of ['shim.js', 'login.js', 'codeconv.js', 'editorassist.js', 'pycheck.js', 'blockview.js', 'learn.js', 'app.js']) w.eval(fs.readFileSync(R + 'app/' + f, 'utf8'));
 const root = w.document.getElementById('blockai-learn').shadowRoot;
 const q = (s) => root.querySelector(s);
 const qa = (s) => [...root.querySelectorAll(s)];

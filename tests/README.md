@@ -18,3 +18,5 @@ node と jsdom、scratch-vm を使う。`learn-vm-test.js` は、課題（course
 `addons-game-test.js` は、「＋ 機能」の敵の動きとライフ・HPバーを、拡張機能なしのふつうの scratch-vm で動かして確かめる（タイマーはコマの数で進める）。
 
 `learn-stumble-test.js` は、学習モードのつまづき対策（まちがえた行を指す・直し方を伝える・意味が同じ書き方を認める・Tabキー）を確かめる（jsdom）。
+
+`learn-alt.json`（合格するべき別の書き方）は `ALT=tests/learn-alt.json node tests/learn-vm-test.js` でためす。`learn-notpython.json`（合格にしてはいけない書き方）は `learn-stumble-test.js` が使う。

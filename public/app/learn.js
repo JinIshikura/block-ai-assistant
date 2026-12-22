@@ -1088,6 +1088,17 @@
   $('.re-slides').addEventListener('click', () => openSlides(lesson, 0));
   $('.reset').addEventListener('click', () => { if (!busy && ex) { el.ta.value = ex.starter[ex.sprite] || ''; saveDraft(ex.id, el.ta.value, el.ta.value); errLine = 0; paint(); el.results.innerHTML = ''; caretToTodo(); prepare(); } });
 
+  // 黙って動かない書き方・本物の Python では動かない書き方（pycheck.js）。文字と数の区別は、習うレッスン9から見る
+  function pyProblem(code) {
+    if (!window.BlockPyCheck || !ex) return null;
+    const known = new Set();
+    Object.values(ex.starter).forEach((c) => String(c).split('\n').forEach((l) => { const m = /^\s*([^\s=()"#]+)\s*[+-]?=(?!=)/.exec(l); if (m) known.add(m[1]); }));
+    const all = allLessons();
+    const from = all.findIndex((l) => l.id === 'l9');
+    try {
+      return window.BlockPyCheck.check(code, { known: [...known], sprites: ['ネコ', 'リンゴ'], checkTypes: from >= 0 && all.indexOf(lesson) >= from, needInt: !!ex.needInt });
+    } catch (e) { return null; }
+  }
   function showCodeError(e) {
     if (e.line) { errLook = false; errLine = e.line; paint(); goLine(e.line); }
     el.results.innerHTML = '';
@@ -1095,7 +1106,7 @@
   }
   $('.eb.go').addEventListener('click', async () => {
     if (busy || !ex) return;
-    try { await applyCode(ex.sprite, el.ta.value); await bridge('greenFlag'); startStage(); if (/key_pressed/.test(el.ta.value)) stageFocus.focus({ preventScroll: true }); } catch (e) { showCodeError(e); }
+    try { await applyCode(ex.sprite, el.ta.value); const pb = pyProblem(el.ta.value); if (pb) { errLook = true; errLine = pb.line; paint(); el.results.innerHTML = ''; addResult(false, pb.line + '行目を見てみよう', pb.msg); } await bridge('greenFlag'); startStage(); if (/key_pressed/.test(el.ta.value)) stageFocus.focus({ preventScroll: true }); } catch (e) { showCodeError(e); }
   });
   $('.eb.stop').addEventListener('click', () => { bridge('stopAll').catch(() => {}); });
   $('.eb.peek').addEventListener('click', async () => {
@@ -1117,7 +1128,7 @@
     });
   }
 
-  const half = (t) => String(t).normalize('NFKC').replace(/[～〜]/g, '~');
+  const half = (t) => String(t).normalize('NFKC').replace(/[～〜]/g, '~').replace(/、/g, ',');
 
   // ---- どの行を、どう直せばいいか ----
   // 子どもの書いたコードを、行番号・深さ・そろえた文字にする
@@ -1365,6 +1376,13 @@
       linesBySprite[ex.sprite] = canonicalLines(parsed.scripts, parsed.fnMap);
       Object.keys(ex.starter).forEach((sp) => { if (sp !== ex.sprite) { const q = parseCode(ex.starter[sp]); linesBySprite[sp] = canonicalLines(q.scripts, q.fnMap); } });
     } catch (e) { /* noop */ }
+    const pb = pyProblem(el.ta.value);
+    if (pb) {
+      errLook = true; errLine = pb.line; paint(); goLine(pb.line);
+      addResult(false, pb.kind === 'type' ? '文字と数を区別している（' + pb.line + '行目）' : pb.line + '行目の書き方', pb.msg);
+      lastResults.push({ ok: false, label: pb.line + '行目の書き方', why: pb.msg });
+      return finish(false, pb.kind === 'type' ? 'syntax' : pb.kind);
+    }
     let all = true;
     let look = 0;
     const src = el.ta.value;

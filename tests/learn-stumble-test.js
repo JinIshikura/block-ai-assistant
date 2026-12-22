@@ -7,7 +7,7 @@ const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) process.e
 const dom = new JSDOM('<!doctype html><body><div class="wrap"><textarea></textarea></div><div class="editor"></div></body>', { url: 'https://block-ai-assistant.pages.dev/app/', runScripts: 'outside-only', pretendToBeVisual: true });
 const w = dom.window;
 w.BlockAIHost = { origin: 'https://scratch.mit.edu', post() {}, on() {} };
-['codeconv', 'editorassist', 'learn'].forEach((f) => w.eval(fs.readFileSync(R + 'public/app/' + f + '.js', 'utf8')));
+['codeconv', 'editorassist', 'pycheck', 'learn'].forEach((f) => w.eval(fs.readFileSync(R + 'public/app/' + f + '.js', 'utf8')));
 const L = w.BlockLearn;
 const C = w.BlockCode || require(R + 'public/app/codeconv.js');
 const course = JSON.parse(fs.readFileSync(R + 'public/learn/course.json', 'utf8'));
@@ -60,5 +60,17 @@ ok(tab('    move(50)', 12, 12, true) === 'move(50)', 'Shift＋Tab → 1段もど
 const answers = JSON.parse(fs.readFileSync(R + 'tests/answers.json', 'utf8'));
 let n = 0;
 Object.keys(answers).forEach((id) => { const cs = ex[id].checks.filter((x) => x.type === 'code' && (!x.sprite || x.sprite === ex[id].sprite)); cs.forEach((c, k) => { n++; const q = check(id, answers[id], k); if (!q.ok) ok(false, id + ' の模範解答'); }); });
+// 本物の Python では動かない書き方・黙って動かない書き方（pycheck.js）
+const PC = w.BlockPyCheck;
+const optOf = (e) => { const known = []; Object.values(e.starter).forEach((c) => c.split('\n').forEach((l) => { const m = /^\s*([^\s=()"#]+)\s*[+-]?=(?!=)/.exec(l); if (m) known.push(m[1]); })); return { known, sprites: ['ネコ', 'リンゴ'], checkTypes: true, needInt: !!e.needInt }; };
+const bad = JSON.parse(fs.readFileSync(R + 'tests/learn-notpython.json', 'utf8'));
+Object.keys(bad).forEach((k) => { const q = PC.check(bad[k], optOf(ex[k.split('#')[0]])); ok(q && q.kind === 'type', k + '：' + (q && q.msg)); });
+const good = Object.entries(answers).concat(Object.entries(JSON.parse(fs.readFileSync(R + 'tests/learn-alt.json', 'utf8'))));
+ok(good.every(([k, c]) => { const q = PC.check(c, optOf(ex[k.split('#')[0]])); if (q) console.log(k, q); return !q; }), '正しいコード ' + good.length + 'こは、まちがいにしない');
+let ns = 0;
+course.steps.forEach((st) => st.lessons.forEach((l) => l.slides.forEach((sl) => { if (!sl.code) return; ns++; const q = PC.check(sl.code, { checkTypes: true }); if (q) ok(false, 'スライド ' + sl.title + ' ' + q.msg); })));
+ok(ns > 40, 'スライドのコード ' + ns + 'こも、本物の Python の決まりに合っている');
+[['while true:', /True/], ['if key_pressed(スペース):', /" " でかこ/], ['if key_pressed("右矢印"):', /右向き矢印/], ['if touching("猫"):', /"ネコ"/], ['print(こんにちは)', /" " でかこ/], ['if y_position < -170:', /y_position\(\)/]].forEach(([c, re]) => { const q = PC.check(H + '    ' + c, { sprites: ['ネコ', 'リンゴ'] }); ok(q && re.test(q.msg), c + ' → ' + (q && q.msg)); });
+[['move 10', /move\(10\)/], ['Move(10)', /小文字/], ['得点++', /得点 \+= 1/], ['for i in range(3)\n        move(10)', /最後に「:」/], ['say_for("あ" 2)', /カンマ/], ['go_to(random(-200 200), 170)', /カンマ/], ['while 答え ! = 12:\n        move(10)', /!=/]].forEach(([c, re]) => { const p = C.parseWithDefs(H + '    ' + c, 'py', {}); ok(p.error && re.test(p.error.msg), c.split('\n')[0] + ' → ' + (p.error && p.error.msg)); });
 ok(n > 60, '模範解答のコードの判定 ' + n + 'こ');
 process.exit();

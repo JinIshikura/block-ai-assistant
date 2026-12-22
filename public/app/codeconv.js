@@ -835,6 +835,7 @@
         if (dot && word.indexOf('.') < 0) { toks.push({ t: 'op', v: '.' }); i += 1; }
         continue;
       }
+      if (ch === '!') throw new CodeError(line, '「ちがう」は != と、くっつけて書いてね');
       throw new CodeError(line, '「' + ch + '」は使えない文字です');
     }
     return toks;
@@ -956,6 +957,9 @@
       list.push(this.expr());
       if (this.isOp(',')) { this.i++; continue; }
       if (this.isOp(')')) { this.i++; break; }
+      // 値が続いているなら、閉じわすれではなく「,」のぬけ
+      const nx = this.peek && this.peek();
+      if (nx && (nx.t === 'str' || nx.t === 'num' || nx.t === 'id')) throw new CodeError(this.line, '「' + (nx.t === 'str' ? '"' + nx.v + '"' : nx.v) + '」の前に「,」（カンマ）がぬけているよ。( ) の中の値は「,」で区切ろう。カッコの閉じわすれもないか見てね');
       throw new CodeError(this.line, 'カッコ「)」が閉じていません');
     }
     return list;
@@ -1326,7 +1330,8 @@
       if (word0 === 'for') {
         // for v in range(...):
         if (!endsWithColon(ts) || !(ts[1] && ts[1].t === 'id') || !(ts[2] && ts[2].v === 'in') || !(ts[3] && ts[3].v === 'range')) {
-          throw new CodeError(ln.line, 'for は「for i in range(1, 11):」の形で書いてね');
+          if (!endsWithColon(ts) && ts[2] && ts[2].v === 'in') throw new CodeError(ln.line, 'for の行の最後に「:」を付けてね');
+          throw new CodeError(ln.line, 'for は「for i in range(3):」の形で書いてね（3 が回数）');
         }
         const p = new Parser(ts.slice(4, -1), ln.line, lang);
         const a = p.args();
@@ -1549,6 +1554,7 @@
       const row = cmdByName[lang][name];
       if (!row) {
         if (repByName[lang][name] || mathByName[lang][name]) throw new CodeError(ln.line, name + '() は値を作る関数なので、1行だけでは使えません（「もし」や「=」の右で使ってね）');
+        if (py && name !== name.toLowerCase() && cmdByName[lang][name.toLowerCase()]) throw new CodeError(ln.line, '命令は小文字で書こう。' + name + ' → ' + name.toLowerCase());
         const hint = suggest(name, lang);
         if (hint) throw new CodeError(ln.line, '「' + name + '」という命令はありません' + hint);
         throw unknownFn(ln.line, name, a.length);
@@ -1557,6 +1563,12 @@
       return;
     }
     if (py && (word0 === 'def' || (ts[0] && ts[0].t === 'op' && ts[0].v === '@'))) throw new CodeError(ln.line, '@〜 と def は、字下げなしでスクリプトの先頭に書いてね');
+    // よくある書きまちがいは、どう直すかを言う
+    if (py) {
+      if (/^[^\s=()]+\s*(\+\+|--)$/.test(ln.raw)) throw new CodeError(ln.line, '1ふやすときは「' + word0 + ' += 1」、1へらすときは「' + word0 + ' -= 1」と書いてね');
+      if (ts.length > 1 && ts[0].t === 'id' && !(ts[1].t === 'op') && (cmdByName[lang][word0] || word0 === 'move' || word0 === 'wait')) throw new CodeError(ln.line, '命令のうしろの値は ( ) でかこんでね。例：' + word0 + '(' + (ts[1].t === 'str' ? '"' + ts[1].v + '"' : ts[1].v) + ')');
+      if (ts.length === 1 && ts[0].t === 'id' && cmdByName[lang][word0]) throw new CodeError(ln.line, '命令のうしろに ( ) がいるよ。' + word0 + '( ) の形で書いてね');
+    }
     throw new CodeError(ln.line, 'この行の書き方がわかりません');
   }
 
