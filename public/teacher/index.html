@@ -606,7 +606,9 @@
     });
     head1.insertAdjacentHTML('beforeend', '<th rowspan="2">合計</th><th rowspan="2">最後に学習</th>');
     tb.append(head1, head2);
-    const total = lessons.reduce((n, l) => n + l.exercises.length, 0);
+    // bridge（あとから足した練習）は、先に進んだ子はやらなくてよいので、数に入れない
+    const must = (l) => l.exercises.filter((e) => !e.bridge);
+    const total = lessons.reduce((n, l) => n + must(l).length, 0);
     d.students.forEach((st) => {
       const tr = document.createElement('tr');
       const p = st.progress || { cleared: {}, tries: {} };
@@ -615,11 +617,11 @@
       tr.appendChild(td0);
       let sum = 0;
       lessons.forEach((l) => {
-        const n = l.exercises.filter((e) => p.cleared[e.id]).length;
+        const n = must(l).filter((e) => p.cleared[e.id]).length;
         sum += n;
         const td = document.createElement('td');
-        td.className = n === l.exercises.length ? 'all' : n ? 'some' : (l.exercises.some((e) => p.tries[e.id]) ? 'some' : 'none');
-        td.textContent = n + '/' + l.exercises.length;
+        td.className = n === must(l).length ? 'all' : n ? 'some' : (l.exercises.some((e) => p.tries[e.id]) ? 'some' : 'none');
+        td.textContent = n + '/' + must(l).length;
         td.title = l.title + '\n' + l.exercises.map((e, i) => (p.cleared[e.id] ? '✓ ' : p.tries[e.id] ? '… ' : '－ ') + '演習' + (i + 1) + ' ' + e.title + (p.tries[e.id] ? '（判定 ' + p.tries[e.id] + '回）' : '')).join('\n');
         tr.appendChild(td);
       });

@@ -214,6 +214,24 @@
   .bvpane { position: absolute; inset: 0; z-index: 3; background: #fff; overflow: auto; padding: 12px 14px; }
   .bvpane .bvtip { font-size: 13px; color: #555B63; margin: 0 0 8px; }
   .editor { position: relative; }
+  /* ならべかえ */
+  .pz { position: absolute; inset: 0; z-index: 6; background: #1E1F22; color: #D7DAE0; display: flex; flex-direction: column; overflow: auto; padding: 12px 14px; gap: 10px; user-select: none; -webkit-user-select: none; }
+  .pz .pzh { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; line-height: 1.6; background: #2B2D31; border-radius: 8px; padding: 8px 12px; }
+  .pz .pzh button { font: inherit; font-weight: 700; border: 1px solid #5A5E68; background: #3A3D44; color: #fff; border-radius: 8px; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  .pz .area { position: relative; display: flex; flex-direction: column; gap: 5px; padding: 8px; border: 2px dashed #4B5160; border-radius: 10px; min-height: 120px; background-image: repeating-linear-gradient(90deg, #343842 0 1px, transparent 1px 36px); background-position: 8px 0; }
+  .pz .ln { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; min-height: 36px; box-sizing: border-box; border-radius: 7px; padding: 3px 6px 3px 10px; font-family: "BIZ UDGothic", Consolas, Menlo, monospace; font-size: 15px; white-space: pre; background: #33363D; border: 1.5px solid #5A5E68; cursor: grab; touch-action: none; }
+  .pz .ln.lock { background: transparent; border-color: transparent; opacity: .75; cursor: default; min-height: 26px; }
+  .pz .ln.bad { background: #5C4A1E; border-color: #FFC43D; }
+  .pz .ln .bs { display: flex; gap: 3px; margin-left: 6px; }
+  .pz .ln .bs button { font: 12px/1 sans-serif; min-width: 26px; height: 26px; border-radius: 6px; border: 1px solid #5A5E68; background: #24262B; color: #D7DAE0; cursor: pointer; padding: 0; }
+  .pz .ln .bs button:hover, .pz .ln .bs button:focus-visible { background: #6D4AC9; color: #fff; }
+  .pz .empty { color: #9CA3AF; font-size: 14px; padding: 10px 6px; }
+  .pz .tray { display: flex; flex-direction: column; gap: 6px; }
+  .pz .tray b { font-size: 14px; color: #C9B8FF; }
+  .pz .tray .ln { background: #3B2F63; border-color: #8E73DB; }
+  .pz .mark { position: absolute; height: 4px; border-radius: 2px; background: #FFC43D; pointer-events: none; min-width: 160px; }
+  .pz .ghost { position: fixed; z-index: 50; pointer-events: none; opacity: .92; box-shadow: 0 6px 18px rgba(0,0,0,.45); }
+  .root.pzon .ea-bar, .root.pzon .eb.bvtoggle { display: none; }
   .uses { display: flex; flex-direction: column; gap: 0; flex: none; }
   .uses .ul { font-size: 12px; font-weight: 700; color: #4B23A3; margin-bottom: 4px; }
   .uses .ui { display: flex; flex-direction: column; gap: 3px; padding: 7px 0; border-top: 1px solid #EEF0F3; }
@@ -370,6 +388,8 @@
   let lesson = null;
   let slideIdx = 0;
   let ex = null;
+  let pz = null; // ならべかえ中：{ rescue, own, rows:[{text,ind}], tray:[] }
+  const pzSaved = {}; // できたならべかえ（もう一度開いたとき、完成した形を見せる）
   let exIdx = 0;
   let fails = 0;
   let hintsShown = 0;
@@ -400,7 +420,9 @@
   const allLessons = () => course.steps.reduce((a, st) => a.concat(st.lessons), []);
   // bridge：あとから足した練習問題。もう先のレッスンに進んでいる子には、やらなくてもよいものとして扱う
   const passedBy = (ls) => { const all = allLessons(); return all.slice(all.indexOf(ls) + 1).some((x) => x.exercises.some((e) => cleared.has(e.id))); };
-  const exDone = (ls, e) => cleared.has(e.id) || (!!e.bridge && passedBy(ls));
+  // （同じレッスンで、その練習より後ろの問題をクリアしていても、やったものとして扱う）
+  const laterInLesson = (ls, e) => { const i = ls.exercises.indexOf(e); return i >= 0 && ls.exercises.slice(i + 1).some((x) => cleared.has(x.id)); };
+  const exDone = (ls, e) => cleared.has(e.id) || (!!e.bridge && (laterInLesson(ls, e) || passedBy(ls)));
   const lessonDone = (ls) => ls.exercises.every((e) => exDone(ls, e));
   const listNow = () => (mode === 'extra' ? (lesson.extra || []) : mode === 'review' ? [ex] : lesson.exercises);
   // つまずいたレッスン：3回以上挑戦した問題が2つ以上（おかわり問題をすすめる）
@@ -454,7 +476,7 @@
     const d = document.createElement('div');
     d.className = 'errtip';
     d.innerHTML = '<b>💡 ヒント</b><span></span>';
-    d.querySelector('span').textContent = text;
+    d.querySelector('span').textContent = pz && kind === 'indent' ? '「:」で終わる行の中に入れる行は、1段右にずらすよ。Scratchの、口がひらいたブロックの中に入れるのと同じだよ。' : text;
     el.results.appendChild(d);
   }
   function isLocked(ls) {
@@ -789,6 +811,7 @@
     ex = mode === 'extra' ? ls.extra[i] : ls.exercises[i];
     exStart = Date.now();
     lastErr = ''; sameErr = 0;
+    dropPuzzle();
     if (ex.type === 'quiz') { openQuiz(ls, i); return; }
     fails = 0;
     hintsShown = 0;
@@ -812,13 +835,14 @@
     el.aiReply.textContent = '';
     updateAi();
     const starter = ex.starter[ex.sprite] || '';
-    const draft = mode === 'review' ? null : loadDraft(ex.id); // 「もう1回」は最初から
+    const draft = mode === 'review' || ex.order ? null : loadDraft(ex.id); // 「もう1回」は最初から
     el.ta.value = draft !== null ? draft : starter;
     errLine = 0;
     paint();
     if (assist) assist.refresh();
     toTop();
     caretToTodo();
+    if (ex.order) openPuzzle(false);
     await prepare();
     if (draft !== null && draft !== starter && ex && !el.results.textContent.trim()) el.results.innerHTML = '<div class="jnote">前に書いたコードの続きから始めます。最初からやり直すときは「最初の状態にもどす」。</div>';
     toTop();
@@ -836,6 +860,7 @@
     if (el.hl) el.hl.scrollTop = el.ta.scrollTop;
   }
   function caretToTodo() {
+    if (pz) return;
     const v = el.ta.value;
     // 「# 〜を書こう」のメモの行は、選んだ状態にする（そのまま書くと、正しい字下げのままメモと入れかわる）
     const m = /^([ \t]*)(#.*)$/m.exec(v);
@@ -1062,6 +1087,7 @@
     let g = '';
     for (let k = 1; k <= n; k++) g += k + '\n';
     el.gutter.textContent = g;
+    markPuzzle();
     syncScroll();
   }
   function syncScroll() {
@@ -1069,7 +1095,7 @@
     el.hl.scrollLeft = el.ta.scrollLeft;
     el.gutter.scrollTop = el.ta.scrollTop;
   }
-  el.ta.addEventListener('input', () => { errLine = 0; paint(); clearTimeout(draftTimer); const id = ex && ex.id, st = ex && (ex.starter[ex.sprite] || ''); draftTimer = setTimeout(() => { if (id) saveDraft(id, el.ta.value, st); }, 600); });
+  el.ta.addEventListener('input', () => { errLine = 0; paint(); clearTimeout(draftTimer); if (pz) return; const id = ex && ex.id, st = ex && (ex.starter[ex.sprite] || ''), v = el.ta.value; draftTimer = setTimeout(() => { if (id) saveDraft(id, v, st); }, 600); });
   el.ta.addEventListener('scroll', syncScroll);
   // 入力サポート（入力候補・かっこ・字下げ・全角の直し・案内バー）
   const assist = window.EditorAssist ? window.EditorAssist.attach({ ta: el.ta, wrap: el.ta.parentNode, barAfter: $('.editor'), lang: () => 'py', defs: true }) : null;
@@ -1086,7 +1112,7 @@
     el.hintBtn.disabled = hintsShown >= ex.hints.length;
   });
   $('.re-slides').addEventListener('click', () => openSlides(lesson, 0));
-  $('.reset').addEventListener('click', () => { if (!busy && ex) { el.ta.value = ex.starter[ex.sprite] || ''; saveDraft(ex.id, el.ta.value, el.ta.value); errLine = 0; paint(); el.results.innerHTML = ''; caretToTodo(); prepare(); } });
+  $('.reset').addEventListener('click', () => { if (!busy && ex && pz) { delete pzSaved[ex.id]; const rs = pz.rescue; const own = pz.own; pz = null; openPuzzle(rs, own); el.results.innerHTML = ''; return; } if (!busy && ex) { el.ta.value = ex.starter[ex.sprite] || ''; saveDraft(ex.id, el.ta.value, el.ta.value); errLine = 0; paint(); el.results.innerHTML = ''; caretToTodo(); prepare(); } });
 
   // 黙って動かない書き方・本物の Python では動かない書き方（pycheck.js）。文字と数の区別は、習うレッスン9から見る
   function pyProblem(code) {
@@ -1349,7 +1375,7 @@
     d.className = 'res ' + (ok ? 'ok' : 'ng');
     d.innerHTML = '<span class="ic">' + (ok ? '✓' : '✕') + '</span><span class="lb"></span>';
     d.querySelector('.lb').textContent = label;
-    if (!ok && why) { const w = document.createElement('span'); w.className = 'why'; w.textContent = why; d.querySelector('.lb').appendChild(w); }
+    if (!ok && why) { const w = document.createElement('span'); w.className = 'why'; w.textContent = pzWords(why); d.querySelector('.lb').appendChild(w); }
     el.results.appendChild(d);
     return d;
   }
@@ -1358,6 +1384,7 @@
   el.judgeBtn.addEventListener('click', judge);
   async function judge() {
     if (busy || !ex) return;
+    if (pz && pz.tray.length) { el.results.innerHTML = ''; addResult(false, 'まだ使っていない行が ' + pz.tray.length + ' つあるよ', '「つかう行」を、ぜんぶ上の箱にならべてから判定しよう。'); return; }
     setBusy(true, '動かして確かめ中…');
     el.results.innerHTML = '<div class="sum run">動かして確かめています…</div>';
     el.results.parentNode.querySelector('.jnote').classList.add('hidden');
@@ -1435,6 +1462,173 @@
     }
     return finish(all);
   }
+  // ---------------------------------------------------------------
+  // ならべかえ（ばらばらの行を、順番と字下げを考えてならべる）
+  //  ・ex.order の問題：新しい書き方を習ったあと、自分で書く前に1問
+  //  ・助け舟：ふつうの問題で3回（道場は5回）うまくいかなかったとき。できたら、自分のコードにもどって書く（クリアにはしない）
+  //  ならべた結果は el.ta に入れるので、「動かしてみる」と判定はふつうの問題と同じ
+  // ---------------------------------------------------------------
+  const canRescue = () => !pz && !!ex.puzzle && !ex.order && fails >= (lesson && lesson.dojo ? 5 : 3);
+  function pzWords(t) {
+    if (!pz) return t;
+    return String(t).replace(/この行で Tabキーを1回押すと、1段（空白4つ）さがるよ/, '▶ を1回押すか、右にずらそう').replace(/（?Tabキー1回）?/g, '（▶ 1回）')
+      .replace(/Tabキーを(\d)回/g, '▶ を$1回').replace(/Shift＋Tab ?を(\d)回/g, '◀ を$1回').replace(/Shift＋Tab で/g, '◀ で').replace(/（中の行もいっしょに[^）]*）/, '（中の行も、いっしょにずらそう）');
+  }
+  function openPuzzle(rescue, own) {
+    const P = ex.puzzle;
+    if (!P) return;
+    const saved = pzSaved[ex.id];
+    const split = (l) => { const n = (/^ */.exec(l) || [''])[0].length; return { text: l.slice(n), ind: n / 4 }; };
+    const lines = P.lines.map(split);
+    if (saved) pz = { rescue, own: own !== undefined ? own : el.ta.value, rows: saved.map((r) => Object.assign({}, r)), tray: [] };
+    else {
+      // まぜる（毎回同じならび。答えの順のままにはしない）
+      const tray = lines.map((l) => l.text);
+      let seed = 7; for (const c of ex.id) seed = (seed * 31 + c.charCodeAt(0)) % 9973;
+      for (let t = 0; t < 9; t++) {
+        for (let k = tray.length - 1; k > 0; k--) { seed = (seed * 137 + 41) % 9973; const j = seed % (k + 1); [tray[k], tray[j]] = [tray[j], tray[k]]; }
+        if (tray.some((x, k) => x !== lines[k].text) && tray[0] !== lines[0].text) break;
+      }
+      pz = { rescue, own: own !== undefined ? own : el.ta.value, rows: [], tray };
+    }
+    closeBv();
+    el.root.classList.add('pzon');
+    let box = $('.pz');
+    if (!box) { box = document.createElement('div'); box.className = 'pz'; $('.editor').appendChild(box); }
+    renderPuzzle();
+    box.scrollTop = 0;
+  }
+  function dropPuzzle() {
+    pz = null;
+    el.root.classList.remove('pzon');
+    const box = $('.pz'); if (box) box.remove();
+  }
+  function closeRescue() {
+    if (!pz) return;
+    const own = pz.own;
+    dropPuzzle();
+    el.ta.value = own;
+    errLine = 0;
+    paint();
+    if (assist) assist.refresh();
+    try { el.ta.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+  }
+  function puzzleCode() {
+    const P = ex.puzzle;
+    const out = P.head.slice();
+    pz.rows.forEach((r) => { if (r.text[0] === '@' && out.length) out.push(''); r.line = out.length + 1; out.push('    '.repeat(r.ind) + r.text); });
+    if (P.tail.length && P.tail[0][0] === '@' && out.length) out.push('');
+    return out.concat(P.tail).join('\n');
+  }
+  function markPuzzle() {
+    if (!pz) return;
+    const box = $('.pz');
+    if (box) box.querySelectorAll('.area .ln[data-k]').forEach((d) => { const r = pz.rows[Number(d.dataset.k)]; d.classList.toggle('bad', !!errLine && !!r && r.line === errLine); });
+  }
+  function renderPuzzle(focus) {
+    const box = $('.pz');
+    if (!box || !pz) return;
+    const P = ex.puzzle;
+    const STEP = 36;
+    const line = (text, ind, cls) => { const d = document.createElement('div'); d.className = 'ln' + (cls ? ' ' + cls : ''); d.style.marginLeft = ind * STEP + 'px'; const c = document.createElement('span'); c.innerHTML = hlHtml(text); d.appendChild(c); return d; };
+    const locked = (l) => { const n = (/^ */.exec(l) || [''])[0].length; return line(l.slice(n), n / 4, 'lock'); };
+    box.innerHTML = '<div class="pzh"><span></span></div><div class="area"></div><div class="tray"></div>';
+    box.querySelector('.pzh span').textContent = '行をつかんで、上の箱に正しい順番でならべよう。中に入る行は、右にずらす（▶）。';
+    if (pz.rescue) { const b = document.createElement('button'); b.type = 'button'; b.textContent = '自分のコードにもどる'; b.addEventListener('click', () => { if (busy) return; closeRescue(); el.results.innerHTML = ''; helpButtons(); }); box.querySelector('.pzh').appendChild(b); }
+    const area = box.querySelector('.area');
+    P.head.forEach((l) => { if (l.trim()) area.appendChild(locked(l)); });
+    const change = (fn, f) => { if (busy) return; fn(); renderPuzzle(f); };
+    pz.rows.forEach((r, k) => {
+      const d = line(r.text, r.ind);
+      d.dataset.k = k;
+      const bs = document.createElement('span');
+      bs.className = 'bs';
+      [['▲', '上へ', () => { if (k) pz.rows.splice(k - 1, 0, pz.rows.splice(k, 1)[0]); }, k - 1], ['▼', '下へ', () => { if (k < pz.rows.length - 1) pz.rows.splice(k + 1, 0, pz.rows.splice(k, 1)[0]); }, k + 1],
+        ['◀', '左へ1段', () => { r.ind = Math.max(0, r.ind - 1); }, k], ['▶', '右へ1段', () => { r.ind = Math.min(5, r.ind + 1); }, k],
+        ['✕', '箱から出す', () => { pz.tray.push(pz.rows.splice(k, 1)[0].text); }, -1]].forEach(([t, name, fn, to], q) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = t; b.title = name; b.setAttribute('aria-label', r.text + ' を' + name);
+        b.addEventListener('click', () => change(fn, to >= 0 ? [Math.max(0, Math.min(pz.rows.length - 1, to)), q] : null));
+        bs.appendChild(b);
+      });
+      d.appendChild(bs);
+      grab(d, { from: 'rows', k });
+      area.appendChild(d);
+    });
+    if (!pz.rows.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = '下の「つかう行」から、ここにならべよう（クリックでも入るよ）'; area.appendChild(e); }
+    P.tail.forEach((l) => { if (l.trim()) area.appendChild(locked(l)); });
+    const tray = box.querySelector('.tray');
+    if (pz.tray.length) { const b = document.createElement('b'); b.textContent = 'つかう行（あと' + pz.tray.length + 'つ）'; tray.appendChild(b); }
+    pz.tray.forEach((t, k) => { const d = line(t, 0); d.tabIndex = 0; d.setAttribute('role', 'button'); d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); change(() => addLast(k)); } }); grab(d, { from: 'tray', k }); tray.appendChild(d); });
+    el.ta.value = puzzleCode();
+    errLine = 0;
+    paint();
+    if (focus) { const d = box.querySelector('.area .ln[data-k="' + focus[0] + '"]'); const b = d && d.querySelectorAll('.bs button')[focus[1]]; if (b) b.focus({ preventScroll: true }); }
+  }
+  // クリックで入れるとき：いちばん下に、上の行と同じ深さで入れる（字下げは自分で考える）
+  function baseIndent() { const h = ex.puzzle.head; const l = h.length ? h[h.length - 1] : ''; const n = (/^ */.exec(l) || [''])[0].length / 4; return /:\s*$/.test(l) ? n + 1 : n; }
+  function addLast(k) {
+    const text = pz.tray.splice(k, 1)[0];
+    const prev = pz.rows[pz.rows.length - 1];
+    pz.rows.push({ text, ind: /^(@|def )/.test(text) ? 0 : prev ? prev.ind : baseIndent() });
+  }
+  function grab(d, src) {
+    d.addEventListener('pointerdown', (e) => {
+      if (busy || e.button || (e.target.closest && e.target.closest('button'))) return;
+      e.preventDefault();
+      const box = $('.pz');
+      const area = box.querySelector('.area');
+      const r0 = d.getBoundingClientRect();
+      const dx = e.clientX - r0.left; const dy = e.clientY - r0.top;
+      let ghost = null; let mark = null; let to = null;
+      const place = (ev) => {
+        const a = area.getBoundingClientRect();
+        if (ev.clientX < a.left - 40 || ev.clientX > a.right + 40 || ev.clientY < a.top - 30 || ev.clientY > a.bottom + 20) return null;
+        const items = [...area.querySelectorAll('.ln[data-k]')];
+        let idx = items.length;
+        for (let k = 0; k < items.length; k++) { const q = items[k].getBoundingClientRect(); if (ev.clientY < q.top + q.height / 2) { idx = k; break; } }
+        const ind = Math.max(0, Math.min(5, Math.round((ev.clientX - dx - a.left - 8) / 36)));
+        const last = items[items.length - 1]; const locks = [...area.querySelectorAll('.ln.lock')].slice(0, ex.puzzle.head.filter((l) => l.trim()).length); const lk = locks[locks.length - 1];
+        const y = idx < items.length ? items[idx].getBoundingClientRect().top - 4 : last ? last.getBoundingClientRect().bottom + 1 : lk ? lk.getBoundingClientRect().bottom + 1 : a.top + 6;
+        return { idx, ind, y: y - a.top };
+      };
+      const move = (ev) => {
+        if (!ghost) {
+          if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
+          ghost = d.cloneNode(true); ghost.classList.add('ghost'); ghost.style.marginLeft = '0'; box.appendChild(ghost);
+          mark = document.createElement('div'); mark.className = 'mark hidden'; area.appendChild(mark);
+          d.style.opacity = '.35';
+        }
+        ghost.style.left = ev.clientX - dx + 'px'; ghost.style.top = ev.clientY - dy + 'px';
+        to = place(ev);
+        mark.classList.toggle('hidden', !to);
+        if (to) { mark.style.left = 8 + to.ind * 36 + 'px'; mark.style.top = to.y + 'px'; }
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        if (!pz || busy) { if (ghost) renderPuzzle(); return; }
+        if (!ghost) { if (src.from === 'tray') { addLast(src.k); renderPuzzle(); } return; }
+        if (to) {
+          const text = src.from === 'tray' ? pz.tray.splice(src.k, 1)[0] : pz.rows.splice(src.k, 1)[0].text;
+          let i = to.idx; if (src.from === 'rows' && src.k < i) i--;
+          pz.rows.splice(i, 0, { text, ind: to.ind });
+        }
+        renderPuzzle();
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    });
+  }
+  function finishRescue(all) {
+    const run = el.results.querySelector('.sum.run');
+    if (!all) { if (run) { run.className = 'sum'; run.textContent = 'おしい！ 順番と字下げを見直そう'; } sfx.play('ng'); return; }
+    pzSaved[ex.id] = pz.rows.map((r) => ({ text: r.text, ind: r.ind }));
+    sfx.play('clear');
+    el.results.innerHTML = '<div class="moveok">🎉 ならべかえ、できた！<br>どの行が、どの行の中に入っているかな？ よく見てから、こんどは自分で書いてみよう。</div>';
+    const box = document.createElement('div'); box.className = 'helpnow';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = '✏️ 自分で書いてみる'; b.addEventListener('click', () => { closeRescue(); el.results.innerHTML = ''; });
+    box.appendChild(b); el.results.appendChild(box);
+  }
+
   // うまくいかなかったとき、その場でヒントやスライドを開けるようにする
   function helpButtons() {
     const box = document.createElement('div');
@@ -1448,10 +1642,12 @@
       if (hintsShown < ex.hints.length) b.textContent = '💡 ヒント' + (hintsShown + 1) + 'を見る'; else b.remove();
     });
     if (fails >= 3) add('📖 スライドを見直す', () => $('.re-slides').click());
+    if (canRescue()) add('🧩 ならべかえで考える', () => { el.results.innerHTML = ''; openPuzzle(true); });
     if (box.children.length) el.results.appendChild(box);
   }
   function finish(all, kind) {
     setBusy(false);
+    if (pz && pz.rescue) return finishRescue(all);
     if (!all && !kind) kind = lastResults.some((r) => !r.ok && /字下げ/.test(r.why)) ? 'indent' : 'judge';
     record(all, all ? {} : { err: kind });
     const run = el.results.querySelector('.sum.run');
@@ -1530,7 +1726,7 @@
       '絶対に答えのコードを書かないでください（1行も、一部分も書かない）。',
       '次に見るべき行や、考え方のヒントを、2〜4文の短い日本語で伝えてください。漢字は小学校高学年で習う程度にします。',
       '名前や住所など、個人のことは聞かないでください。課題と関係ない話には、課題にもどるようにやさしく伝えてください。'
-    ].join('\n');
+    ].concat(pz ? ['いまは「ならべかえ問題」です。ばらばらの行を正しい順番にならべ、▶ と ◀ のボタンで字下げを直します（Tabキーは使いません）。正しい順番をぜんぶ言わず、次に考える1か所だけを伝えてください。'] : []).join('\n');
     const content = '【課題】' + ex.title + '\n【目標】\n' + ex.goals.map((g) => '・' + g).join('\n') +
       '\n【判定の結果】\n' + lastResults.map((r) => (r.ok ? '○ ' : '× ') + r.label + (r.why ? '（' + r.why + '）' : '')).join('\n') +
       '\n【子どものコード（スプライト：' + ex.sprite + '）】\n' + el.ta.value.slice(0, 4000) + '\n【子どもの質問】\n' + q.slice(0, 500);

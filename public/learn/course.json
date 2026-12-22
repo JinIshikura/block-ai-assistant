@@ -1680,6 +1680,104 @@
        ]
       },
       {
+       "id": "l4p1",
+       "title": "ならべかえ：くり返しの中と外",
+       "project": "catch.sb3",
+       "sprite": "ネコ",
+       "starter": {
+        "ネコ": "@when_flag_clicked\ndef script1():\n    go_to(-150, -140)\n    # ここにならべよう"
+       },
+       "goals": [
+        "30歩動いて0.2秒待つ、を4回くり返す",
+        "くり返しが終わってから、1回だけ「ついた！」と1秒言う"
+       ],
+       "hints": [
+        "くり返しの行（for）が先。",
+        "くり返す行は、for より1段右にずらす。",
+        "「ついた！」は1回だけなので、for と同じ深さ（くり返しの外）。"
+       ],
+       "checks": [
+        {
+         "type": "code",
+         "label": "「ついた！」は、くり返しの外",
+         "fail": "「ついた！」は最後に1回だけ。くり返しの外に出そう。",
+         "line": "say_for(\"ついた！\", 1)",
+         "indent": 1,
+         "sprite": "ネコ"
+        },
+        {
+         "type": "run",
+         "label": "30歩ずつ4回動いて「ついた！」",
+         "ms": 3000,
+         "expect": [
+          {
+           "kind": "final",
+           "sprite": "ネコ",
+           "prop": "x",
+           "op": ">",
+           "value": -35
+          },
+          {
+           "kind": "final",
+           "sprite": "ネコ",
+           "prop": "x",
+           "op": "<",
+           "value": -25
+          },
+          {
+           "kind": "said",
+           "sprite": "ネコ",
+           "text": "ついた"
+          }
+         ],
+         "fail": "30歩ずつ4回動いてから「ついた！」と言うようにしよう。"
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "move(10)",
+         "note": "( ) の中の歩数だけ動く"
+        },
+        {
+         "code": "go_to(0, -140)",
+         "note": "x座標（左右）・y座標（上下）の場所へ行く"
+        },
+        {
+         "code": "say_for(\"こんにちは\", 2)",
+         "note": "〇と〇秒言う。文字は \" \" でかこむ"
+        },
+        {
+         "code": "wait(1)",
+         "note": "〇秒待つ"
+        },
+        {
+         "code": "for i in range(3):\n    move(50)",
+         "note": "〇回くり返す"
+        }
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(-150, -140)"
+        ],
+        "lines": [
+         "    for i in range(4):",
+         "        move(30)",
+         "        wait(0.2)",
+         "    say_for(\"ついた！\", 1)"
+        ],
+        "tail": []
+       }
+      },
+      {
        "id": "l4b1",
        "title": "くり返しの中に入れよう",
        "project": "catch.sb3",
@@ -1834,7 +1932,20 @@
          "code": "for i in range(3):\n    move(50)",
          "note": "〇回くり返す"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(-150, -140)"
+        ],
+        "lines": [
+         "    for i in range(3):",
+         "        move(50)",
+         "        wait(0.5)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l4e3",
@@ -2030,7 +2141,20 @@
          "code": "while True:\n    turn_right(15)",
          "note": "ずっとくり返す。中は1段字下げ"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    point_in_direction(90)"
+        ],
+        "lines": [
+         "    while True:",
+         "        turn_right(15)",
+         "        wait(0.1)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l4e5",
@@ -2216,7 +2340,22 @@
          "code": "for i in range(3):\n    move(50)",
          "note": "〇回くり返す"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, 0)",
+         "    point_in_direction(90)"
+        ],
+        "lines": [
+         "    for i in range(3):",
+         "        move(50)",
+         "        turn_left(120)",
+         "        wait(0.3)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l4x2",
@@ -2401,7 +2540,23 @@
          "code": "for i in range(3):\n    move(50)",
          "note": "〇回くり返す"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, 0)",
+         "    point_in_direction(90)"
+        ],
+        "lines": [
+         "    say_for(\"ダンスするよ！\", 1)",
+         "    for i in range(8):",
+         "        turn_right(45)",
+         "        wait(0.2)",
+         "    say_for(\"おしまい\", 2)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "d1e2",
@@ -2482,7 +2637,23 @@
          "code": "while True:\n    turn_right(15)",
          "note": "ずっとくり返す。中は1段字下げ"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    point_in_direction(90)"
+        ],
+        "lines": [
+         "    while True:",
+         "        move(50)",
+         "        wait(0.3)",
+         "        move(-50)",
+         "        wait(0.3)"
+        ],
+        "tail": []
+       }
       }
      ],
      "parent": "ここまでに学んだことを組み合わせて、ネコがくるくる回ったりステップをふんだりするダンスを自分で作る課題",
@@ -2540,6 +2711,97 @@
        "answer": 1,
        "explain": "if の条件が正しいとき（スペースキーが押されたとき）だけ動く。",
        "code": "@when_flag_clicked\ndef script1():\n    go_to(0, -140)\n    while True:\n        if key_pressed(\"スペース\"):\n            say_for(\"ニャー\", 1)"
+      },
+      {
+       "id": "l5p1",
+       "title": "ならべかえ：「ずっと」の中の「もし」",
+       "project": "catch.sb3",
+       "sprite": "ネコ",
+       "starter": {
+        "ネコ": "@when_flag_clicked\ndef script1():\n    go_to(0, -140)\n    # ここにならべよう"
+       },
+       "goals": [
+        "ずっと、スペースキーが押されたか調べる",
+        "押されたら「ヤッホー」と1秒言う"
+       ],
+       "hints": [
+        "いちばん外側は「ずっと」の while True:。",
+        "「もし」の if は、while の中（1段右）。",
+        "言う行は、if の中（もう1段右）。"
+       ],
+       "checks": [
+        {
+         "type": "run",
+         "label": "スペースで「ヤッホー」",
+         "ms": 1600,
+         "expect": [
+          {
+           "kind": "said",
+           "sprite": "ネコ",
+           "text": "ヤッホー"
+          }
+         ],
+         "fail": "スペースキーを押しても「ヤッホー」と言わないよ。if は「ずっと」の中かな？",
+         "keys": [
+          {
+           "key": "space",
+           "at": 300,
+           "hold": 200
+          }
+         ]
+        },
+        {
+         "type": "run",
+         "label": "押さないときは言わない",
+         "ms": 900,
+         "expect": [
+          {
+           "kind": "notSaid",
+           "sprite": "ネコ",
+           "text": "ヤッホー"
+          }
+         ],
+         "fail": "スペースキーを押していないのに言っているよ。言う行を if の中に入れよう。"
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "go_to(0, -140)",
+         "note": "x座標（左右）・y座標（上下）の場所へ行く"
+        },
+        {
+         "code": "say_for(\"こんにちは\", 2)",
+         "note": "〇と〇秒言う。文字は \" \" でかこむ"
+        },
+        {
+         "code": "while True:\n    turn_right(15)",
+         "note": "ずっとくり返す。中は1段字下げ"
+        },
+        {
+         "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
+         "note": "もし〇キーが押されたなら"
+        }
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)"
+        ],
+        "lines": [
+         "    while True:",
+         "        if key_pressed(\"スペース\"):",
+         "            say_for(\"ヤッホー\", 1)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l5b1",
@@ -2693,7 +2955,21 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, -140)",
+         "    while True:",
+         "        wait(0.05)",
+         "        if key_pressed(\"スペース\"):",
+         "            say_for(\"ニャー\", 1)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l5q2",
@@ -2789,7 +3065,21 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, -140)",
+         "    while True:",
+         "        wait(0.05)",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l5e3",
@@ -2862,7 +3152,22 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l5e4",
@@ -2939,7 +3244,24 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)",
+         "        if key_pressed(\"上向き矢印\"):",
+         "            change_y(10)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l5q3",
@@ -2962,6 +3284,108 @@
        "answer": 1,
        "explain": "if の条件が正しくないときは、else の中が動く。",
        "code": "@when_flag_clicked\ndef script1():\n    go_to(0, -140)\n    while True:\n        if key_pressed(\"スペース\"):\n            print(\"ジャンプ！\")\n        else:\n            print(\"まってる\")"
+      },
+      {
+       "id": "l5p2",
+       "title": "ならべかえ：「もし」と「でなければ」",
+       "project": "catch.sb3",
+       "sprite": "ネコ",
+       "starter": {
+        "ネコ": "@when_flag_clicked\ndef script1():\n    go_to(0, -140)\n    while True:\n        # ここにならべよう"
+       },
+       "goals": [
+        "右向き矢印キーを押しているときは「すすむ」と言う",
+        "押していないときは「とまる」と言う"
+       ],
+       "hints": [
+        "if → 中の行 → else → 中の行、の順番。",
+        "if と else は同じ深さ。",
+        "言う行は、それぞれ1段右にずらす。"
+       ],
+       "checks": [
+        {
+         "type": "run",
+         "label": "押していないとき「とまる」",
+         "ms": 1000,
+         "expect": [
+          {
+           "kind": "said",
+           "sprite": "ネコ",
+           "text": "とまる"
+          },
+          {
+           "kind": "notSaid",
+           "sprite": "ネコ",
+           "text": "すすむ"
+          }
+         ],
+         "fail": "押していないときは「とまる」だけを言うようにしよう。"
+        },
+        {
+         "type": "run",
+         "label": "押したとき「すすむ」",
+         "ms": 1500,
+         "expect": [
+          {
+           "kind": "said",
+           "sprite": "ネコ",
+           "text": "すすむ"
+          }
+         ],
+         "fail": "右向き矢印キーを押したのに「すすむ」と言わないよ。",
+         "keys": [
+          {
+           "key": "右向き矢印",
+           "at": 300,
+           "hold": 1000
+          }
+         ]
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "go_to(0, -140)",
+         "note": "x座標（左右）・y座標（上下）の場所へ行く"
+        },
+        {
+         "code": "print(\"こんにちは\")",
+         "note": "〇と言う（ずっと出る）"
+        },
+        {
+         "code": "while True:\n    turn_right(15)",
+         "note": "ずっとくり返す。中は1段字下げ"
+        },
+        {
+         "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
+         "note": "もし〇キーが押されたなら"
+        },
+        {
+         "code": "else:\n    say_for(\"ざんねん\", 2)",
+         "note": "でなければ（if と同じ深さ）"
+        }
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    while True:"
+        ],
+        "lines": [
+         "        if key_pressed(\"右向き矢印\"):",
+         "            print(\"すすむ\")",
+         "        else:",
+         "            print(\"とまる\")"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l5e5",
@@ -3049,7 +3473,22 @@
          "code": "else:\n    say_for(\"ざんねん\", 2)",
          "note": "でなければ（if と同じ深さ）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"スペース\"):",
+         "            print(\"ジャンプ！\")",
+         "        else:",
+         "            print(\"まってる\")"
+        ],
+        "tail": []
+       }
       }
      ],
      "parent": "「スペースキーが押されたら鳴く」「矢印キーで動く」のように、条件によって動きを変える練習（ゲームの操作の基本）",
@@ -3129,7 +3568,24 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)",
+         "        if key_pressed(\"下向き矢印\"):",
+         "            change_y(-10)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l5x2",
@@ -3226,7 +3682,22 @@
          "code": "else:\n    say_for(\"ざんねん\", 2)",
          "note": "でなければ（if と同じ深さ）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"スペース\"):",
+         "            point_in_direction(-90)",
+         "        else:",
+         "            point_in_direction(90)"
+        ],
+        "tail": []
+       }
       }
      ]
     },
@@ -3432,6 +3903,98 @@
          "note": "変数に入れる（なければ作られる）"
         }
        ]
+      },
+      {
+       "id": "l6p1",
+       "title": "ならべかえ：コインをふやそう",
+       "project": "catch.sb3",
+       "sprite": "ネコ",
+       "starter": {
+        "ネコ": "@when_flag_clicked\ndef script1():\n    # ここにならべよう"
+       },
+       "goals": [
+        "コインを0にしてから始める",
+        "スペースキーを押すたびに、コインが5ふえる",
+        "ふやしたあとは0.3秒待つ"
+       ],
+       "hints": [
+        "0にするのは最初に1回だけ。「ずっと」の外。",
+        "ふやす行と待つ行は、if の中。"
+       ],
+       "checks": [
+        {
+         "type": "code",
+         "label": "コインを0にするのは最初",
+         "fail": "コイン = 0 は、くり返しの外（いちばん上）に置こう。",
+         "line": "コイン = 0",
+         "indent": 1,
+         "sprite": "ネコ"
+        },
+        {
+         "type": "run",
+         "label": "1回押すと5",
+         "ms": 1500,
+         "expect": [
+          {
+           "kind": "var",
+           "name": "コイン",
+           "op": "==",
+           "value": 5
+          }
+         ],
+         "fail": "スペースキーを1回押すと、コインが5になるようにしよう。",
+         "keys": [
+          {
+           "key": "space",
+           "at": 300,
+           "hold": 200
+          }
+         ]
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "wait(1)",
+         "note": "〇秒待つ"
+        },
+        {
+         "code": "while True:\n    turn_right(15)",
+         "note": "ずっとくり返す。中は1段字下げ"
+        },
+        {
+         "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
+         "note": "もし〇キーが押されたなら"
+        },
+        {
+         "code": "得点 = 得点 + 1",
+         "note": "変数を1ずつ変える"
+        },
+        {
+         "code": "得点 = 0",
+         "note": "変数に入れる（なければ作られる）"
+        }
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    コイン = 0",
+         "    while True:",
+         "        if key_pressed(\"スペース\"):",
+         "            コイン = コイン + 5",
+         "            wait(0.3)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l6e3",
@@ -3942,6 +4505,79 @@
        "explain": "< の口は右に開いている → 右（-170）の方が大きい → y座標が -170 より小さい。"
       },
       {
+       "id": "l7p1",
+       "title": "ならべかえ：下まで落ちたら、もどす",
+       "project": "catch.sb3",
+       "sprite": "リンゴ",
+       "starter": {
+        "リンゴ": "@when_flag_clicked\ndef script1():\n    go_to(0, 170)\n    # ここにならべよう"
+       },
+       "goals": [
+        "リンゴが、ずっと5ずつ下に落ちる",
+        "y座標が -170 より小さくなったら、上（0, 170）にもどす"
+       ],
+       "hints": [
+        "落ちる行も、調べる行（if）も「ずっと」の中。",
+        "上にもどす行だけ、if の中（もう1段右）。"
+       ],
+       "checks": [
+        {
+         "type": "run",
+         "label": "落ちて、上にもどる",
+         "ms": 5000,
+         "expect": [
+          {
+           "kind": "returnAfter",
+           "sprite": "リンゴ",
+           "prop": "y",
+           "below": -60,
+           "above": 120
+          }
+         ],
+         "fail": "リンゴが下まで落ちて、上にもどっていないよ。"
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "go_to(0, -140)",
+         "note": "x座標（左右）・y座標（上下）の場所へ行く"
+        },
+        {
+         "code": "change_y(-5)",
+         "note": "y座標を変える（上へ＋、下へ−）"
+        },
+        {
+         "code": "while True:\n    turn_right(15)",
+         "note": "ずっとくり返す。中は1段字下げ"
+        },
+        {
+         "code": "if y_position() < -170:\n    go_to(0, 170)",
+         "note": "y座標が -170 より小さいなら"
+        }
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, 170)"
+        ],
+        "lines": [
+         "    while True:",
+         "        change_y(-5)",
+         "        if y_position() < -170:",
+         "            go_to(0, 170)"
+        ],
+        "tail": []
+       }
+      },
+      {
        "id": "l7e2",
        "title": "落ちたら上にもどそう",
        "project": "catch.sb3",
@@ -4012,7 +4648,21 @@
          "code": "go_to(random(-200, 200), 170)",
          "note": "-200 から 200 までの乱数"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, 170)",
+         "    while True:",
+         "        change_y(-5)",
+         "        if y_position() < -170:",
+         "            go_to(random(-200, 200), 170)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l7q3",
@@ -4222,7 +4872,21 @@
          "code": "if A and B:",
          "note": "A かつ B（両方）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, -140)",
+         "    while True:",
+         "        wait(0.05)",
+         "        if key_pressed(\"右向き矢印\") and key_pressed(\"上向き矢印\"):",
+         "            print(\"ななめ！\")"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l7e5",
@@ -4296,7 +4960,21 @@
          "code": "if touching(\"ネコ\"):\n    go_to(0, 170)",
          "note": "もし〇に触れたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, 170)",
+         "    while True:",
+         "        change_y(-5)",
+         "        if touching(\"ネコ\"):",
+         "            go_to(0, 170)"
+        ],
+        "tail": []
+       }
       }
      ],
      "parent": "計算をさせたり、サイコロのようにランダムな数を出したり、リンゴがネコに触れたかを調べたりする練習",
@@ -4912,7 +5590,22 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)"
+        ],
+        "tail": []
+       }
       }
      ],
      "parent": "わざとまちがえたプログラムを読んで、どこがおかしいかを見つけて直す練習",
@@ -5118,7 +5811,22 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)"
+        ],
+        "lines": [
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "d2e2",
@@ -5210,7 +5918,25 @@
          "code": "得点 = 0",
          "note": "変数に入れる（なければ作られる）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    得点 = 0",
+         "    go_to(0, 170)"
+        ],
+        "lines": [
+         "    while True:",
+         "        change_y(-5)",
+         "        if y_position() < -170:",
+         "            go_to(random(-200, 200), 170)",
+         "        if touching(\"ネコ\"):",
+         "            得点 = 得点 + 1",
+         "            go_to(random(-200, 200), 170)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "d2e3",
@@ -5298,7 +6024,28 @@
          "code": "得点 = 0",
          "note": "変数に入れる（なければ作られる）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    得点 = 0"
+        ],
+        "lines": [
+         "    ミス = 0",
+         "    go_to(0, 170)",
+         "    while True:",
+         "        change_y(-5)",
+         "        if y_position() < -170:",
+         "            ミス = ミス + 1"
+        ],
+        "tail": [
+         "            go_to(random(-200, 200), 170)",
+         "        if touching(\"ネコ\"):",
+         "            得点 = 得点 + 1",
+         "            go_to(random(-200, 200), 170)"
+        ]
+       }
       }
      ],
      "parent": "矢印キーでネコを動かして、上から落ちてくるリンゴをキャッチするゲームを自分で組み立てる課題",
@@ -5495,6 +6242,119 @@
        ]
       },
       {
+       "id": "l9p1",
+       "title": "ならべかえ：クイズの形",
+       "project": "catch.sb3",
+       "sprite": "ネコ",
+       "starter": {
+        "ネコ": "@when_flag_clicked\ndef script1():\n    go_to(0, -140)\n    # ここにならべよう",
+        "リンゴ": "@when_flag_clicked\ndef script1():\n    go_to(0, 170)"
+       },
+       "goals": [
+        "「5 + 3 は？」と質問して、答えを変数「答え」に入れる",
+        "答えが 8 なら「正解！」、でなければ「ざんねん」と2秒言う"
+       ],
+       "hints": [
+        "質問するのがいちばん先。",
+        "if と else は同じ深さ。",
+        "言う行は、if と else の中に1つずつ。"
+       ],
+       "checks": [
+        {
+         "type": "run",
+         "label": "8 と答えると「正解！」",
+         "ms": 2600,
+         "expect": [
+          {
+           "kind": "said",
+           "sprite": "ネコ",
+           "text": "正解"
+          },
+          {
+           "kind": "notSaid",
+           "sprite": "ネコ",
+           "text": "ざんねん"
+          }
+         ],
+         "fail": "8 と答えたときは「正解！」だけを言うようにしよう。",
+         "answers": [
+          {
+           "at": 700,
+           "text": "8"
+          }
+         ]
+        },
+        {
+         "type": "run",
+         "label": "9 と答えると「ざんねん」",
+         "ms": 2600,
+         "expect": [
+          {
+           "kind": "said",
+           "sprite": "ネコ",
+           "text": "ざんねん"
+          },
+          {
+           "kind": "notSaid",
+           "sprite": "ネコ",
+           "text": "正解"
+          }
+         ],
+         "fail": "9 と答えたときは「ざんねん」だけを言うようにしよう。",
+         "answers": [
+          {
+           "at": 700,
+           "text": "9"
+          }
+         ]
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "go_to(0, -140)",
+         "note": "x座標（左右）・y座標（上下）の場所へ行く"
+        },
+        {
+         "code": "say_for(\"こんにちは\", 2)",
+         "note": "〇と〇秒言う。文字は \" \" でかこむ"
+        },
+        {
+         "code": "if 得点 == 3:\n    say_for(\"クリア！\", 2)",
+         "note": "もし〜なら。くらべるのは =="
+        },
+        {
+         "code": "else:\n    say_for(\"ざんねん\", 2)",
+         "note": "でなければ（if と同じ深さ）"
+        },
+        {
+         "code": "名前 = input(\"名前は？\")",
+         "note": "質問して、答えを変数に入れる"
+        }
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)"
+        ],
+        "lines": [
+         "    答え = input(\"5 + 3 は？\")",
+         "    if 答え == \"8\":",
+         "        say_for(\"正解！\", 2)",
+         "    else:",
+         "        say_for(\"ざんねん\", 2)"
+        ],
+        "tail": []
+       }
+      },
+      {
        "id": "l9e3",
        "title": "かけ算クイズを作ろう",
        "project": "catch.sb3",
@@ -5603,7 +6463,22 @@
          "code": "名前 = input(\"名前は？\")",
          "note": "質問して、答えを変数に入れる"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    答え = input(\"3 × 4 は？\")"
+        ],
+        "lines": [
+         "    if 答え == \"12\":",
+         "        say_for(\"正解！\", 2)",
+         "    else:",
+         "        say_for(\"ざんねん\", 2)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l9e4",
@@ -5908,6 +6783,103 @@
        "code": "@when_flag_clicked\ndef script1():\n    while y_position() > -170:\n        change_y(-5)"
       },
       {
+       "id": "l10p1",
+       "title": "ならべかえ：着くまで落ちる",
+       "project": "catch.sb3",
+       "sprite": "リンゴ",
+       "starter": {
+        "リンゴ": "@when_flag_clicked\ndef script1():\n    go_to(0, 170)\n    # ここにならべよう",
+        "ネコ": "@when_flag_clicked\ndef script1():\n    go_to(0, -140)"
+       },
+       "goals": [
+        "y座標が -100 より大きいあいだ、5ずつ下に動く",
+        "着いてから、1回だけ「ストップ！」と1秒言う"
+       ],
+       "hints": [
+        "くり返すのは、下に動く行だけ。",
+        "「ストップ！」は、くり返しが終わってから（while と同じ深さ）。"
+       ],
+       "checks": [
+        {
+         "type": "code",
+         "label": "「ストップ！」は、くり返しの外",
+         "fail": "「ストップ！」は、while と同じ深さに置こう。",
+         "line": "say_for(\"ストップ！\", 1)",
+         "indent": 1,
+         "sprite": "リンゴ"
+        },
+        {
+         "type": "run",
+         "label": "落ちて「ストップ！」",
+         "ms": 4200,
+         "expect": [
+          {
+           "kind": "final",
+           "sprite": "リンゴ",
+           "prop": "y",
+           "op": "<=",
+           "value": -99
+          },
+          {
+           "kind": "final",
+           "sprite": "リンゴ",
+           "prop": "y",
+           "op": ">",
+           "value": -110
+          },
+          {
+           "kind": "said",
+           "sprite": "リンゴ",
+           "text": "ストップ"
+          }
+         ],
+         "fail": "y座標 -100 まで落ちて「ストップ！」と言うようにしよう。"
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "go_to(0, -140)",
+         "note": "x座標（左右）・y座標（上下）の場所へ行く"
+        },
+        {
+         "code": "change_y(-5)",
+         "note": "y座標を変える（上へ＋、下へ−）"
+        },
+        {
+         "code": "say_for(\"こんにちは\", 2)",
+         "note": "〇と〇秒言う。文字は \" \" でかこむ"
+        },
+        {
+         "code": "while y_position() > -170:\n    change_y(-5)",
+         "note": "条件が正しいあいだくり返す"
+        },
+        {
+         "code": "if y_position() < -170:\n    go_to(0, 170)",
+         "note": "y座標が -170 より小さいなら"
+        }
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, 170)"
+        ],
+        "lines": [
+         "    while y_position() > -100:",
+         "        change_y(-5)",
+         "    say_for(\"ストップ！\", 1)"
+        ],
+        "tail": []
+       }
+      },
+      {
        "id": "l10e1",
        "title": "下に着くまで落とそう",
        "project": "catch.sb3",
@@ -5980,7 +6952,20 @@
          "code": "if y_position() < -170:\n    go_to(0, 170)",
          "note": "y座標が -170 より小さいなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, 170)"
+        ],
+        "lines": [
+         "    while y_position() > -170:",
+         "        change_y(-5)",
+         "    say_for(\"落ちた！\", 1)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l10q2",
@@ -6166,7 +7151,23 @@
          "code": "得点 = 0",
          "note": "変数に入れる（なければ作られる）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    速さ = 5",
+         "    go_to(0, 170)",
+         "    while True:"
+        ],
+        "lines": [
+         "        change_y(-速さ)",
+         "        if y_position() < -170:",
+         "            go_to(random(-200, 200), 170)",
+         "            速さ += 1"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l10e4",
@@ -6359,7 +7360,27 @@
          "code": "得点 = 0",
          "note": "変数に入れる（なければ作られる）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    正解 = 7",
+         "    予想 = int(input(\"1から10の数は？\"))"
+        ],
+        "lines": [
+         "    while 予想 != 正解:",
+         "        if 予想 < 正解:",
+         "            say_for(\"もっと大きい\", 1)",
+         "        else:",
+         "            say_for(\"もっと小さい\", 1)",
+         "        予想 = int(input(\"1から10の数は？\"))"
+        ],
+        "tail": [
+         "    say_for(\"あたり！\", 2)"
+        ]
+       }
       }
      ],
      "parent": "「正解するまで聞きなおす」のように、条件がそろうまでくり返す仕組みを作る練習",
@@ -6545,6 +7566,118 @@
        "explain": "broadcast は「メッセージを送る」。"
       },
       {
+       "id": "l11p1",
+       "title": "ならべかえ：もう1つのまとまり",
+       "project": "catch.sb3",
+       "sprite": "ネコ",
+       "starter": {
+        "ネコ": "@when_flag_clicked\ndef script1():\n    go_to(0, -140)\n    point_in_direction(90)\n# ここにならべよう"
+       },
+       "goals": [
+        "スペースキーが押されたら動く、新しいまとまりを作る",
+        "「いくよ」と1秒言ってから、50歩動く"
+       ],
+       "hints": [
+        "まとまりの最初は @ の行、次が def の行。",
+        "@ と def の行は、いちばん左（字下げなし）。",
+        "中の行は1段右。言ってから動く順番。"
+       ],
+       "checks": [
+        {
+         "type": "run",
+         "label": "押すと、言ってから動く",
+         "ms": 2600,
+         "expect": [
+          {
+           "kind": "said",
+           "sprite": "ネコ",
+           "text": "いくよ"
+          },
+          {
+           "kind": "still",
+           "sprite": "ネコ",
+           "prop": "x",
+           "from": 400,
+           "until": 1000,
+           "tol": 3
+          },
+          {
+           "kind": "final",
+           "sprite": "ネコ",
+           "prop": "x",
+           "op": ">=",
+           "value": 45
+          }
+         ],
+         "fail": "スペースキーを押したら「いくよ」と言ってから、50歩動くようにしよう。",
+         "keys": [
+          {
+           "key": "space",
+           "at": 300,
+           "hold": 200
+          }
+         ]
+        },
+        {
+         "type": "run",
+         "label": "押さないときは動かない",
+         "ms": 900,
+         "expect": [
+          {
+           "kind": "notSaid",
+           "sprite": "ネコ",
+           "text": "いくよ"
+          }
+         ],
+         "fail": "スペースキーを押していないのに動いているよ。"
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "@when_key_pressed(\"スペース\")\ndef script2():",
+         "note": "キーが押されたら、下の行が動く"
+        },
+        {
+         "code": "move(10)",
+         "note": "( ) の中の歩数だけ動く"
+        },
+        {
+         "code": "point_in_direction(90)",
+         "note": "90 は右、-90 は左、0 は上、180 は下"
+        },
+        {
+         "code": "go_to(0, -140)",
+         "note": "x座標（左右）・y座標（上下）の場所へ行く"
+        },
+        {
+         "code": "say_for(\"こんにちは\", 2)",
+         "note": "〇と〇秒言う。文字は \" \" でかこむ"
+        }
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    point_in_direction(90)"
+        ],
+        "lines": [
+         "@when_key_pressed(\"スペース\")",
+         "def script2():",
+         "    say_for(\"いくよ\", 1)",
+         "    move(50)"
+        ],
+        "tail": []
+       }
+      },
+      {
        "id": "l11e1",
        "title": "スペースでジャンプしよう",
        "project": "catch.sb3",
@@ -6625,7 +7758,27 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)"
+        ],
+        "lines": [
+         "@when_key_pressed(\"スペース\")",
+         "def script2():",
+         "    change_y(50)",
+         "    wait(0.3)",
+         "    change_y(-50)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l11e2",
@@ -6736,7 +7889,26 @@
          "code": "得点 = 0",
          "note": "変数に入れる（なければ作られる）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)"
+        ],
+        "lines": [
+         "@when_key_pressed(\"スペース\")",
+         "def script2():",
+         "    目 = random(1, 6)",
+         "    say_for(str(目) + \"が出た！\", 1)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l11e3",
@@ -6808,7 +7980,25 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)"
+        ],
+        "lines": [
+         "@when_broadcast_received(\"ミス\")",
+         "def script2():",
+         "    say_for(\"あっ！\", 1)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l11e4",
@@ -7056,7 +8246,27 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)"
+        ],
+        "lines": [
+         "@when_key_pressed(\"上向き矢印\")",
+         "def script2():",
+         "    change_y(30)",
+         "    wait(0.2)",
+         "    change_y(-30)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l11x2",
@@ -7116,7 +8326,20 @@
          "code": "say_for(\"こんにちは\", 2)",
          "note": "〇と〇秒言う。文字は \" \" でかこむ"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, 170)"
+        ],
+        "lines": [
+         "@when_broadcast_received(\"スタート\")",
+         "def script2():",
+         "    say_for(\"いくぞ！\", 1)"
+        ],
+        "tail": []
+       }
       }
      ]
     },
@@ -7308,7 +8531,26 @@
          "code": "ことば = [\"やったね\", \"すごい\"]",
          "note": "リストを作る"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)"
+        ],
+        "lines": [
+         "@when_key_pressed(\"スペース\")",
+         "def script2():",
+         "    ことば = [\"やったね\", \"すごい\", \"その調子\"]",
+         "    say_for(ことば[random(0, 2)], 1)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l12q2",
@@ -7331,6 +8573,83 @@
        "answer": 0,
        "explain": "append するたびに1つずつふえる。len(記録) は 2。",
        "code": "@when_flag_clicked\ndef script1():\n    記録 = []\n    記録.append(120)\n    記録.append(-40)\n    say_for(len(記録), 2)"
+      },
+      {
+       "id": "l12p1",
+       "title": "ならべかえ：リストに追加しよう",
+       "project": "catch.sb3",
+       "sprite": "ネコ",
+       "starter": {
+        "ネコ": "@when_flag_clicked\ndef script1():\n    # ここにならべよう"
+       },
+       "goals": [
+        "からっぽのリスト「どうぶつ」を作る",
+        "\"いぬ\" と \"ねこ\" を追加する",
+        "最後に、リストの長さ（2）を2秒言う"
+       ],
+       "hints": [
+        "追加する前に、リストを作る。",
+        "長さを言うのは、2つとも追加したあと。",
+        "どの行も同じ深さ。"
+       ],
+       "checks": [
+        {
+         "type": "run",
+         "label": "長さ 2 と言う",
+         "ms": 1200,
+         "expect": [
+          {
+           "kind": "said",
+           "sprite": "ネコ",
+           "text": "2"
+          },
+          {
+           "kind": "list",
+           "name": "どうぶつ",
+           "length": 2
+          }
+         ],
+         "fail": "2つ追加してから、長さの「2」を言うようにしよう。"
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "say_for(\"こんにちは\", 2)",
+         "note": "〇と〇秒言う。文字は \" \" でかこむ"
+        },
+        {
+         "code": "ことば = [\"やったね\", \"すごい\"]",
+         "note": "リストを作る"
+        },
+        {
+         "code": "記録.append(x_position())",
+         "note": "リストに追加する"
+        },
+        {
+         "code": "say_for(len(記録), 2)",
+         "note": "len はリストの長さ（入っている数）"
+        }
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():"
+        ],
+        "lines": [
+         "    どうぶつ = []",
+         "    どうぶつ.append(\"いぬ\")",
+         "    どうぶつ.append(\"ねこ\")",
+         "    say_for(len(どうぶつ), 2)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l12e3",
@@ -7635,6 +8954,93 @@
        "explain": "def は、命令のまとまりに名前をつける（定義ブロック）。"
       },
       {
+       "id": "l13p1",
+       "title": "ならべかえ：命令「ステップ」を作ろう",
+       "project": "catch.sb3",
+       "sprite": "ネコ",
+       "starter": {
+        "ネコ": "# ここにならべよう\n\n@when_flag_clicked\ndef script1():\n    go_to(0, -140)\n    point_in_direction(90)\n    ステップ()\n    ステップ()"
+       },
+       "goals": [
+        "「30歩動いて0.3秒待つ」に「ステップ」という名前をつける",
+        "下のまとまりが2回呼び出すので、60歩動く"
+       ],
+       "hints": [
+        "名前をつける行（def）が先。",
+        "def の行は、いちばん左。",
+        "中の2行は1段右。"
+       ],
+       "checks": [
+        {
+         "type": "run",
+         "label": "60歩動く",
+         "ms": 1600,
+         "expect": [
+          {
+           "kind": "final",
+           "sprite": "ネコ",
+           "prop": "x",
+           "op": ">=",
+           "value": 55
+          },
+          {
+           "kind": "final",
+           "sprite": "ネコ",
+           "prop": "x",
+           "op": "<=",
+           "value": 65
+          }
+         ],
+         "fail": "30歩のステップ2回で、60歩動くようにしよう。"
+        }
+       ],
+       "order": true,
+       "bridge": true,
+       "brokenStarter": true,
+       "uses": [
+        {
+         "code": "def ジャンプ():\n    change_y(50)",
+         "note": "命令のまとまりに名前をつける（定義ブロック）"
+        },
+        {
+         "code": "@when_flag_clicked\ndef script1():",
+         "note": "旗が押されたら、下の字下げした行が動く"
+        },
+        {
+         "code": "move(10)",
+         "note": "( ) の中の歩数だけ動く"
+        },
+        {
+         "code": "point_in_direction(90)",
+         "note": "90 は右、-90 は左、0 は上、180 は下"
+        },
+        {
+         "code": "go_to(0, -140)",
+         "note": "x座標（左右）・y座標（上下）の場所へ行く"
+        },
+        {
+         "code": "wait(1)",
+         "note": "〇秒待つ"
+        }
+       ],
+       "puzzle": {
+        "head": [],
+        "lines": [
+         "def ステップ():",
+         "    move(30)",
+         "    wait(0.3)"
+        ],
+        "tail": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    point_in_direction(90)",
+         "    ステップ()",
+         "    ステップ()"
+        ]
+       }
+      },
+      {
        "id": "l13e1",
        "title": "ジャンプを呼び出そう",
        "project": "catch.sb3",
@@ -7707,7 +9113,24 @@
          "code": "for i in range(3):\n    move(50)",
          "note": "〇回くり返す"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "def ジャンプ():",
+         "    change_y(50)"
+        ],
+        "lines": [
+         "    wait(0.3)",
+         "    change_y(-50)",
+         "    wait(0.3)",
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    for i in range(3):",
+         "        ジャンプ()"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "l13e2",
@@ -7864,7 +9287,22 @@
          "code": "wait(1)",
          "note": "〇秒待つ"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [],
+        "lines": [
+         "def ジャンプ(高さ):",
+         "    change_y(高さ)",
+         "    wait(0.3)",
+         "    change_y(-高さ)",
+         "    wait(0.3)",
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    ジャンプ(100)"
+        ],
+        "tail": []
+       }
       }
      ],
      "parent": "「ジャンプ」のようなよく使う動きに名前をつけて、自分だけの命令を作る練習",
@@ -7942,7 +9380,24 @@
          "code": "for i in range(3):\n    move(50)",
          "note": "〇回くり返す"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "def くるっと():"
+        ],
+        "lines": [
+         "    for i in range(4):",
+         "        turn_right(90)",
+         "        wait(0.2)"
+        ],
+        "tail": [
+         "    wait(0.1)",
+         "@when_flag_clicked",
+         "def script1():",
+         "    point_in_direction(90)",
+         "    くるっと()"
+        ]
+       }
       },
       {
        "id": "l13x2",
@@ -8127,7 +9582,26 @@
          "code": "得点 = 0",
          "note": "変数に入れる（なければ作られる）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    問題 = [\"2 + 3 は？\", \"4 × 5 は？\", \"10 - 7 は？\"]",
+         "    正解 = [\"5\", \"20\", \"3\"]",
+         "    点数 = 0"
+        ],
+        "lines": [
+         "    for i in range(3):",
+         "        答え = input(問題[i])",
+         "        if 答え == 正解[i]:",
+         "            点数 += 1"
+        ],
+        "tail": [
+         "    say_for(\"点数は\" + str(点数) + \"点\", 2)"
+        ]
+       }
       },
       {
        "id": "d3e2",
@@ -8247,7 +9721,28 @@
          "code": "得点 += 1",
          "note": "変数を〇ずつ変える（短い書き方）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    問題 = [\"2 + 3 は？\", \"4 × 5 は？\", \"10 - 7 は？\"]",
+         "    正解 = [\"5\", \"20\", \"3\"]",
+         "    点数 = 0",
+         "    for i in range(3):",
+         "        答え = input(問題[i])",
+         "        if 答え == 正解[i]:",
+         "            点数 += 1"
+        ],
+        "lines": [
+         "    if 点数 == 3:",
+         "        say_for(\"全問正解！\", 2)",
+         "    else:",
+         "        say_for(\"点数は\" + str(点数) + \"点\", 2)"
+        ],
+        "tail": []
+       }
       }
      ],
      "parent": "問題と正解を用意して、3問クイズのゲームを自分で作る課題",
@@ -8355,7 +9850,24 @@
          "code": "得点 = 0",
          "note": "変数に入れる（なければ作られる）"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(random(-200, 200), 170)"
+        ],
+        "lines": [
+         "    ミス = 0",
+         "    while ミス < 3:",
+         "        change_y(-6)",
+         "        if y_position() < -170:",
+         "            ミス += 1",
+         "            go_to(random(-200, 200), 170)",
+         "    say_for(\"ゲームオーバー\", 2)"
+        ],
+        "tail": []
+       }
       },
       {
        "id": "d4e2",
@@ -8425,7 +9937,25 @@
          "code": "if key_pressed(\"スペース\"):\n    say_for(\"ニャー\", 1)",
          "note": "もし〇キーが押されたなら"
         }
-       ]
+       ],
+       "puzzle": {
+        "head": [
+         "@when_flag_clicked",
+         "def script1():",
+         "    go_to(0, -140)",
+         "    while True:",
+         "        if key_pressed(\"右向き矢印\"):",
+         "            change_x(10)",
+         "        if key_pressed(\"左向き矢印\"):",
+         "            change_x(-10)"
+        ],
+        "lines": [
+         "@when_broadcast_received(\"おわり\")",
+         "def script2():",
+         "    say_for(\"またあそぼう！\", 2)"
+        ],
+        "tail": []
+       }
       }
      ],
      "parent": "ミスが3回になったらゲームオーバーになる、リンゴキャッチゲームの完成版を作る課題",
