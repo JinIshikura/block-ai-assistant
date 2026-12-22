@@ -561,7 +561,12 @@
       if (e.key === 'Tab') {
         e.preventDefault();
         const multi = v.slice(st, en).includes('\n');
-        if (!multi && !e.shiftKey) { edit(st, en, u, st + u.length); return; }
+        // 文字のある行では、カーソルがどこにあっても「行ごと」1段さげる
+        //  （行の途中や最後で空白が入るだけだと、「Tabを押したのに字下げできない」となるため）
+        let lineEnd = v.indexOf('\n', st);
+        if (lineEnd < 0) lineEnd = v.length;
+        const blank = !v.slice(ls, lineEnd).trim();
+        if (!multi && !e.shiftKey && blank) { edit(st, en, u, st + u.length); return; }
         let le = v.indexOf('\n', Math.max(st, en - 1));
         if (le < 0) le = v.length;
         const block = v.slice(ls, le);

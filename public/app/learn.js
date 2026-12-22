@@ -153,6 +153,12 @@
   .eb.go { border-color: #4CBF56; color: #9BE6A4; }
   .eb.stop { border-color: #E5484D; color: #FFB3B5; }
   .errline { background: rgba(229,72,77,.25); }
+  .errline.look { background: rgba(255,196,61,.24); }
+  .ig { box-shadow: inset 1px 0 0 #4B5160; }
+  .res .why { white-space: pre-line; }
+  .moveok { background: #E3F3E8; color: #1F5A32; border: 1.5px solid #86C79A; border-radius: 8px; padding: 8px 10px; font-size: 14px; font-weight: 700; line-height: 1.6; }
+  .helpnow { display: flex; flex-wrap: wrap; gap: 8px; }
+  .helpnow button { font: inherit; font-size: 14px; font-weight: 700; border: 1.5px solid #E0A84A; background: #FFF6E0; color: #5C3D00; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
   .side { flex: 1 1 320px; max-width: 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
   .slide .body .em { color: #4B23A3; background: #EFE8FC; border-radius: 6px; padding: 1px 6px; font-weight: 800; }
   .stagebox { padding: 10px; display: flex; flex-direction: column; gap: 6px; }
@@ -392,7 +398,10 @@
   }
   // 順番に解放：生徒は、前のレッスンの演習をぜんぶクリアすると次が開く（先生・ログインなしは全部開く）
   const allLessons = () => course.steps.reduce((a, st) => a.concat(st.lessons), []);
-  const lessonDone = (ls) => ls.exercises.every((e) => cleared.has(e.id));
+  // bridge：あとから足した練習問題。もう先のレッスンに進んでいる子には、やらなくてもよいものとして扱う
+  const passedBy = (ls) => { const all = allLessons(); return all.slice(all.indexOf(ls) + 1).some((x) => x.exercises.some((e) => cleared.has(e.id))); };
+  const exDone = (ls, e) => cleared.has(e.id) || (!!e.bridge && passedBy(ls));
+  const lessonDone = (ls) => ls.exercises.every((e) => exDone(ls, e));
   const listNow = () => (mode === 'extra' ? (lesson.extra || []) : mode === 'review' ? [ex] : lesson.exercises);
   // つまずいたレッスン：3回以上挑戦した問題が2つ以上（おかわり問題をすすめる）
   const struggled = (ls) => ls.exercises.filter((e) => (prog.tries[e.id] || 0) >= 3).length >= 2;
@@ -555,7 +564,7 @@
   function nextTarget() {
     for (const ls of allLessons()) {
       if (isLocked(ls)) return null;
-      const i = ls.exercises.findIndex((e) => !cleared.has(e.id));
+      const i = ls.exercises.findIndex((e) => !exDone(ls, e));
       if (i >= 0) return { ls, i };
     }
     return null;
@@ -828,9 +837,20 @@
   }
   function caretToTodo() {
     const v = el.ta.value;
-    // 「# ここに〜」の1行は、選んだ状態にする（そのまま書くとメモと入れかわる）
-    const m = /^([ \t]*)(#\s*ここ.*)$/m.exec(v);
+    // 「# 〜を書こう」のメモの行は、選んだ状態にする（そのまま書くと、正しい字下げのままメモと入れかわる）
+    const m = /^([ \t]*)(#.*)$/m.exec(v);
     if (!m) return;
+    // 子どもが自分で書いたメモは消さない（最初からあるメモだけ）。メモが何行もあるときは、最後のメモの行末に置く
+    const memo = String(ex.starter[ex.sprite] || '').split('\n').map((l) => l.trim()).filter((l) => l[0] === '#');
+    if (!memo.includes(m[2].trim())) return;
+    if (memo.length > 1) {
+      const all = v.split('\n');
+      let last = -1;
+      all.forEach((l, k) => { if (l.trim() === memo[memo.length - 1]) last = k; });
+      const p = all.slice(0, last + 1).join('\n').length;
+      if (last >= 0) try { el.ta.focus({ preventScroll: true }); el.ta.setSelectionRange(p, p); } catch (e) { /* noop */ }
+      return;
+    }
     const a = m.index + m[1].length;
     try { el.ta.focus({ preventScroll: true }); el.ta.setSelectionRange(a, a + m[2].length); } catch (e) { /* noop */ }
   }
@@ -1027,11 +1047,14 @@
 
   // コード欄
   let errLine = 0;
+  let errLook = false; // true：エラーではなく「ここを見よう」（黄色）
   function paint() {
     let html = hlHtml(el.ta.value);
+    // 字下げ1段（空白4つ）ごとに、たての線を出す（どの行がどこの中に入っているか見えるように）
+    html = html.split('\n').map((l) => l.replace(/^(?: {4})+/, (sp) => '<span class="ig">    </span>'.repeat(sp.length / 4))).join('\n');
     if (errLine) {
       const ls = html.split('\n');
-      if (ls[errLine - 1] !== undefined) ls[errLine - 1] = '<span class="errline" style="display:inline-block;min-width:100%">' + (ls[errLine - 1] || ' ') + '</span>';
+      if (ls[errLine - 1] !== undefined) ls[errLine - 1] = '<span class="errline' + (errLook ? ' look' : '') + '" style="display:inline-block;min-width:100%">' + (ls[errLine - 1] || ' ') + '</span>';
       html = ls.join('\n');
     }
     el.hl.innerHTML = html + '\n';
@@ -1066,7 +1089,7 @@
   $('.reset').addEventListener('click', () => { if (!busy && ex) { el.ta.value = ex.starter[ex.sprite] || ''; saveDraft(ex.id, el.ta.value, el.ta.value); errLine = 0; paint(); el.results.innerHTML = ''; caretToTodo(); prepare(); } });
 
   function showCodeError(e) {
-    if (e.line) { errLine = e.line; paint(); goLine(e.line); }
+    if (e.line) { errLook = false; errLine = e.line; paint(); goLine(e.line); }
     el.results.innerHTML = '';
     addResult(false, 'コードを読みこめなかった', e.message);
   }
@@ -1094,9 +1117,108 @@
     });
   }
 
+  const half = (t) => String(t).normalize('NFKC').replace(/[～〜]/g, '~');
+
+  // ---- どの行を、どう直せばいいか ----
+  // 子どもの書いたコードを、行番号・深さ・そろえた文字にする
+  function srcLines(code) {
+    const st = [0];
+    const out = [];
+    String(code).split('\n').forEach((raw, k) => {
+      const body = raw.replace(/^\s*#.*$/, '').replace(/\s+$/, '');
+      if (!body.trim()) return;
+      const ind = (/^ */.exec(body) || [''])[0].length;
+      while (st.length > 1 && ind < st[st.length - 1]) st.pop();
+      if (ind > st[st.length - 1]) st.push(ind);
+      out.push({ n: k + 1, depth: st.length - 1, key: lineKey(body) });
+    });
+    return out;
+  }
+  function lineKey(t) {
+    return half(t).replace(/\s+#[^"]*$/, '').replace(/'/g, '"').replace(/\s+/g, '')
+      .replace(/range\(0,/g, 'range(').replace(/^([^=!<>+\-*/()"]+)([+\-*/])=(.+)$/, '$1=$1$2$3');
+  }
+  function distance(a, b) {
+    let p = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const q = [i];
+      for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      p = q;
+    }
+    return p[b.length];
+  }
+  // 合っていない「コード」の判定について { line, msg }。見つからなければ null
+  function locate(c, code) {
+    const src = srcLines(code);
+    if (!src.length) return null;
+    if (Array.isArray(c.order)) {
+      const l = src.find((x) => x.key === lineKey(c.order[0]));
+      return l ? { line: l.n, msg: l.n + '行目の順番を見直そう。' } : null;
+    }
+    let same;
+    if (c.pattern) {
+      let re = null;
+      try { re = new RegExp(half(c.pattern).replace(/ /g, '').replace(/\\s\+/g, '\\s*'), 'u'); } catch (e) { return null; }
+      same = src.filter((x) => re.test(x.key));
+    } else {
+      const want = [c.line].concat(c.alts || []).map(lineKey);
+      same = src.filter((x) => want.includes(x.key));
+    }
+    if (same.length && typeof c.indent === 'number') {
+      const l = same.find((x) => x.depth !== c.indent);
+      if (l) {
+        const d = c.indent - l.depth;
+        const next = src[src.indexOf(l) + 1];
+        const kids = next && next.depth > l.depth;
+        return { line: l.n, msg: l.n + '行目の字下げは、いま' + l.depth + '段。' + c.indent + '段にしよう → この行で ' + (d > 0 ? 'Tabキーを' : 'Shift＋Tab を') + Math.abs(d) + '回' + (kids ? '（中の行もいっしょに選んで押すと、まとめて動くよ）' : '') + '。' };
+      }
+    }
+    if (same.length || !c.line) return null;
+    // 近い行をさがす
+    const w = lineKey(c.line);
+    let best = null;
+    src.forEach((x) => { const r = 1 - distance(x.key, w) / Math.max(x.key.length, w.length); if (!best || r > best.r) best = { x, r }; });
+    if (!best || best.r < 0.6) return null;
+    const a = best.x.key;
+    let how = '1文字ずつ見くらべてみよう。';
+    if (a.replace(/"/g, '') === w.replace(/"/g, '')) how = a.length < w.length ? '文字をかこむ " " がたりないよ。' : '変数や数は " " でかこまないよ。';
+    else if (a.replace(/-?[\d.]+/g, '#') === w.replace(/-?[\d.]+/g, '#')) how = '( ) の中などの、数を見直そう。';
+    else if (a.replace(/:$/, '') === w.replace(/:$/, '')) how = '最後の : を見直そう。';
+    return { line: best.x.n, msg: '見直すのは' + best.x.n + '行目。' + how };
+  }
+  // 動かした結果が目標とちがったとき、じっさいはどうだったか
+  function whatHappened(list, samples) {
+    const last = samples && samples[samples.length - 1];
+    if (!last) return '';
+    const NAME = { x: 'x座標', y: 'y座標', dir: '向き' };
+    const r1 = (n) => Math.round(n * 10) / 10;
+    for (const x of list || []) {
+      if (evalExpect(x, samples)) continue;
+      if (x.kind === 'said') {
+        const all = [];
+        samples.forEach((s) => { const t = s.sprites[x.sprite] && String(s.sprites[x.sprite].say || ''); if (t && all[all.length - 1] !== t) all.push(t); });
+        return all.length ? '動かしてみたら：「' + all.slice(0, 3).join('」→「').slice(0, 60) + '」と言ったよ。' : '動かしてみたら：何も言わなかったよ。';
+      }
+      if (x.kind === 'var') {
+        const v = last.vars ? last.vars[x.name] : undefined;
+        return v === undefined ? '変数「' + x.name + '」が、まだないよ。' : '動かしてみたら：「' + x.name + '」は ' + v + ' になったよ。';
+      }
+      if (x.kind === 'final' && NAME[x.prop]) {
+        const sp = last.sprites[x.sprite];
+        if (sp) return '動かしてみたら：' + x.sprite + 'の' + NAME[x.prop] + 'は、最後 ' + r1(sp[x.prop]) + ' になったよ。';
+      }
+      if ((x.kind === 'varies' || x.kind === 'increase' || x.kind === 'decrease') && NAME[x.prop]) {
+        const v = valuesOf(samples, x.sprite, x.prop, x.from || 100);
+        if (v.length && Math.max(...v) - Math.min(...v) < 1) return '動かしてみたら：' + x.sprite + 'の' + NAME[x.prop] + 'は、変わらなかったよ。';
+      }
+    }
+    return '';
+  }
+
   function checkCode(c, linesBySprite) {
-    const lines = linesBySprite[c.sprite || ex.sprite] || [];
-    const norm = (t) => String(t).trim().replace(/\s+/g, ' ');
+    // 全角と半角の「！」「？」などのちがいは、まちがいにしない
+    const norm = (t) => half(String(t)).trim().replace(/\s+/g, ' ');
+    const lines = (linesBySprite[c.sprite || ex.sprite] || []).map((l) => ({ text: norm(l.text), indent: l.indent }));
     if (Array.isArray(c.order)) {
       // 決まった順番で行があるか（あいだに別の行があってもよい）
       let k = 0;
@@ -1109,8 +1231,9 @@
       try { re = new RegExp(c.pattern, 'u'); } catch (e) { re = null; }
       same = re ? lines.filter((l) => re.test(l.text)) : [];
     } else {
-      const want = String(c.line).trim().replace(/\s+/g, ' ');
-      same = lines.filter((l) => l.text === want);
+      // alts：意味が同じ別の書き方（かけ算の順番が反対など）
+      const want = [c.line].concat(c.alts || []).map(norm);
+      same = lines.filter((l) => want.includes(l.text));
     }
     if (typeof c.count === 'number' && same.length !== c.count) return { ok: false, msg: c.fail || ('その行は ' + c.count + ' 回だけ書こう。') };
     if (same.some((l) => typeof c.indent !== 'number' || l.indent === c.indent)) return { ok: true };
@@ -1172,7 +1295,7 @@
     if (x.kind === 'said') {
       const texts = x.texts || [x.text];
       const from = x.from || 0;
-      return samples.some((s) => s.t >= from && s.sprites[x.sprite] && texts.some((t) => String(s.sprites[x.sprite].say || '').includes(t)));
+      return samples.some((s) => s.t >= from && s.sprites[x.sprite] && texts.some((t) => half(s.sprites[x.sprite].say || '').includes(half(t))));
     }
     if (x.kind === 'varies') {
       // from（ミリ秒）からあとに、値が min 以上変わった
@@ -1234,7 +1357,7 @@
       parsed = await applyCode(ex.sprite, el.ta.value);
     } catch (e) {
       addResult(false, 'コードを読みこめなかった', e.message);
-      if (e.line) { errLine = e.line; paint(); goLine(e.line); }
+      if (e.line) { errLook = false; errLine = e.line; paint(); goLine(e.line); }
       lastResults.push({ ok: false, label: 'コードを読みこめなかった', why: e.message });
       return finish(false, errKind(e.message, e.line ? el.ta.value.split('\n')[e.line - 1] : ''));
     }
@@ -1243,18 +1366,27 @@
       Object.keys(ex.starter).forEach((sp) => { if (sp !== ex.sprite) { const q = parseCode(ex.starter[sp]); linesBySprite[sp] = canonicalLines(q.scripts, q.fnMap); } });
     } catch (e) { /* noop */ }
     let all = true;
+    let look = 0;
+    const src = el.ta.value;
     startStage();
     for (const c of ex.checks) {
       let r;
       if (c.type === 'code') {
         r = checkCode(c, linesBySprite);
+        if (!r.ok && (!c.sprite || c.sprite === ex.sprite)) {
+          let at = null;
+          try { at = locate(c, src); } catch (e) { at = null; }
+          if (at) { r.msg = (c.fail || r.msg) + '\n' + at.msg; if (!look) look = at.line; }
+        }
       } else if (c.type === 'run') {
         try {
           const timers = (c.answers || []).map((a) => setTimeout(() => { bridge('answerQuestion', { text: String(a.text) }).catch(() => {}); }, Number(a.at) || 0));
           let out;
           try { out = await bridge('runTest', { ms: c.ms, setup: c.setup, keys: c.keys, sampleMs: 100 }, (Number(c.ms) || 3000) + 15000); } finally { timers.forEach(clearTimeout); }
           const okRun = (c.expect || []).every((x) => evalExpect(x, out.samples));
-          r = { ok: okRun, msg: okRun ? '' : c.fail };
+          let real = '';
+          if (!okRun) { try { real = whatHappened(c.expect, out.samples); } catch (e) { real = ''; } }
+          r = { ok: okRun, msg: okRun ? '' : c.fail + (real ? '\n' + real : '') };
         } catch (e) {
           r = { ok: false, msg: '動かして確かめられませんでした：' + e.message };
         }
@@ -1262,7 +1394,7 @@
         continue;
       }
       addResult(r.ok, c.label, r.msg);
-      lastResults.push({ ok: r.ok, label: c.label, why: r.msg || '' });
+      lastResults.push({ ok: r.ok, label: c.label, why: r.msg || '', type: c.type });
       if (!r.ok) all = false;
     }
     // 判定のために隠したスプライトを、元にもどす
@@ -1271,7 +1403,34 @@
     if (hidden.size) {
       try { await bridge('runTest', { ms: 200, flag: false, setup: [...hidden].map((sp) => ({ sprite: sp, visible: true, at: 0 })) }, 8000); } catch (e) { /* noop */ }
     }
+    if (!all) {
+      // 直す行を黄色にする。動きだけは合っているときは、それも伝える
+      if (look && el.ta.value === src) { errLook = true; errLine = look; paint(); goLine(look); }
+      const runs = lastResults.filter((r) => r.type === 'run');
+      if (runs.length && runs.every((r) => r.ok)) {
+        const d = document.createElement('div');
+        d.className = 'moveok';
+        d.textContent = '👏 動きは目標どおり！　あとは、この問題で練習する書き方に直すだけだよ。';
+        const sum = el.results.querySelector('.sum');
+        if (sum) sum.after(d); else el.results.prepend(d);
+      }
+    }
     return finish(all);
+  }
+  // うまくいかなかったとき、その場でヒントやスライドを開けるようにする
+  function helpButtons() {
+    const box = document.createElement('div');
+    box.className = 'helpnow';
+    const add = (t, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.addEventListener('click', () => fn(b)); box.appendChild(b); };
+    if (hintsShown < ex.hints.length) add('💡 ヒント' + (hintsShown + 1) + 'を見る', (b) => {
+      const text = 'ヒント' + (hintsShown + 1) + '：' + ex.hints[hintsShown];
+      el.hintBtn.click();
+      const d = document.createElement('div'); d.className = 'hint'; d.textContent = text;
+      box.before(d);
+      if (hintsShown < ex.hints.length) b.textContent = '💡 ヒント' + (hintsShown + 1) + 'を見る'; else b.remove();
+    });
+    if (fails >= 3) add('📖 スライドを見直す', () => $('.re-slides').click());
+    if (box.children.length) el.results.appendChild(box);
   }
   function finish(all, kind) {
     setBusy(false);
@@ -1292,6 +1451,7 @@
       fails++;
       sfx.play('ng');
       noteErr(kind);
+      helpButtons();
       updateAi();
       const target = fails === AI_AFTER_FAILS ? el.aiOpen : el.results;
       try { target.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { /* noop */ }
@@ -1462,5 +1622,5 @@
     }
   }
 
-  window.BlockLearn = { open, evalExpect, canonicalLines, checkCode };
+  window.BlockLearn = { open, evalExpect, canonicalLines, checkCode, locate, whatHappened };
 })();

@@ -1206,7 +1206,9 @@
       if (ln.indent > stack[stack.length - 1]) stack.push(ln.indent);
       else {
         while (stack.length > 1 && ln.indent < stack[stack.length - 1]) stack.pop();
-        if (ln.indent !== stack[stack.length - 1]) throw new CodeError(ln.line, '字下げ（行のはじめの' + (lang === 'py' ? '空白' : '| や空白') + '）の深さがそろっていません');
+        if (ln.indent !== stack[stack.length - 1]) throw new CodeError(ln.line, lang === 'py'
+          ? '字下げの深さが、上の行とそろっていません（いまは空白' + ln.indent + 'こ）。1段は空白4つ。行の頭の空白を消して、Tabキーで入れなおそう'
+          : '字下げ（行のはじめの| や空白）の深さがそろっていません');
       }
       ln.depth = stack.length - 1;
     });
@@ -1219,7 +1221,7 @@
     while (pos.i < lines.length) {
       const ln = lines[pos.i];
       if (ln.depth < d) break;
-      if (ln.depth > d) throw new CodeError(ln.line, '字下げが深すぎます（前の行が「:」で終わっていないのに、字下げされています）');
+      if (ln.depth > d) throw new CodeError(ln.line, '字下げが深すぎます（前の行が「:」で終わっていないのに、字下げされています）' + (lang === 'py' ? '。Shift＋Tab で1段もどそう' : ''));
       parseStatement(lines, pos, d, lang, stack);
     }
     return stack;
@@ -1227,7 +1229,12 @@
 
   function childBody(lines, pos, d, lang, ln) {
     const nxt = lines[pos.i];
-    if (!nxt || nxt.depth <= d) throw new CodeError(ln.line, '「:」のあとの行は、1段下げて（' + (lang === 'py' ? '空白4つ' : '| を付けて') + '）書いてね');
+    if (!nxt || nxt.depth <= d) {
+      if (lang !== 'py') throw new CodeError(ln.line, '「:」のあとの行は、1段下げて（| を付けて）書いてね');
+      // 直すのは「:」の行ではなく次の行なので、次の行を指す
+      if (nxt && nxt.depth === d && nxt.raw[0] !== '@' && !/^(def|else|elif)\b/.test(nxt.raw)) throw new CodeError(nxt.line, 'この行を字下げしよう。上の「' + ln.raw.slice(0, 40) + '」の中に入れる行だよ。この行で Tabキーを1回押すと、1段（空白4つ）さがるよ');
+      throw new CodeError(ln.line, '「:」の行の中が、からっぽだよ。次の行に、1段字下げして（Tabキー1回）中に入れる命令を書こう');
+    }
     return parseBody(lines, pos, d + 1, lang);
   }
 

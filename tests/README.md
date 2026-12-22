@@ -16,3 +16,5 @@ node と jsdom、scratch-vm を使う。`learn-vm-test.js` は、課題（course
 `addons-text-test.js` は、「＋ 機能」の文字の表示（`public/bridge/addons.js`）を、拡張機能なしのふつうの scratch-vm（インタプリタ）で動かして確かめる（文字のならび・知らない文字・大きさ・書きかえ・名前の変更とコピー）。
 
 `addons-game-test.js` は、「＋ 機能」の敵の動きとライフ・HPバーを、拡張機能なしのふつうの scratch-vm で動かして確かめる（タイマーはコマの数で進める）。
+
+`learn-stumble-test.js` は、学習モードのつまづき対策（まちがえた行を指す・直し方を伝える・意味が同じ書き方を認める・Tabキー）を確かめる（jsdom）。

@@ -2138,9 +2138,14 @@
     sayMap.clear();
     const timers = [];
     const pressed = new Set();
+    const setup = Array.isArray(p.setup) ? p.setup.slice(0, 30) : [];
+    // 最初の場所などは、旗を押す前に決める（旗のあとにすると、Scratch が先に1コマ動いて、
+    // 正しいプログラムでも「動いていない」と判定されることがあった）
+    setup.forEach((op) => { if (!op.every && !(Number(op.at) > 0)) applyOp(vm, op); });
     if (p.flag !== false) vm.greenFlag();
-    (Array.isArray(p.setup) ? p.setup.slice(0, 30) : []).forEach((op) => {
+    setup.forEach((op) => {
       const at = Math.max(0, Number(op.at) || 0);
+      if (!op.every && !(at > 0)) return;
       if (op.every) timers.push(setTimeout(() => { timers.push(setInterval(() => applyOp(vm, op), Math.max(30, Number(op.every)))); }, at));
       else timers.push(setTimeout(() => applyOp(vm, op), at));
     });
