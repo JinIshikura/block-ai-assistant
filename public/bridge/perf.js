@@ -390,9 +390,18 @@
     (document.head || document.documentElement).appendChild(s);
   }
 
+  // スプライトを消すときの「はい」「いいえ」が画面の外に出ないようにする（/bridge/popfix.js）
+  function loadPopfix() {
+    if (window.__baiPopfix) return;
+    const s = document.createElement('script');
+    s.src = BASE + 'bridge/popfix.js?h=' + H;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
   function boot() {
     if (window.__baiPerfNoBoot) return;
     try { loadZenkaku(); } catch (e) { /* noop */ }
+    try { loadPopfix(); } catch (e) { /* noop */ }
     loadConfig().then((cfg) => {
       const settings = Object.assign({}, DEFAULTS, cfg, readLocal());
       let tries = 0;
