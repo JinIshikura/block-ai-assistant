@@ -16,6 +16,11 @@ w.fetch = async (url, opt) => {
   if (url === '/api/monitor' && b.action === 'days') return res({ ok: true, days: ['2026-11-29'] });
   if (url === '/api/monitor' && b.action === 'list') return res({ ok: true, shots: [{ key: 'k01/2026-11-29/100100', time: '10:01:00', title: 'YouTube', url: 'https://www.youtube.com/' }], away: [{ start: 1, end: 91001, sec: 91, pages: [{ title: 'YouTube', url: 'https://www.youtube.com/' }] }] });
   if (url === '/api/monitor' && b.action === 'img') return { ok: true, status: 200, blob: async () => new w.Blob(['x']) };
+  if (url === '/api/plan' && b.action === 'today') return res({ ok: true, now: 1800000000000, date: '2027-01-17', today: '2027-01-17', days: ['2027-01-17', '2026-12-20'], on: true, active: true, next: '', students: [
+    { id: 'k01', name: 'たろう', gate: 'work', tasks: [{ id: 1, t: '<b>ボス</b>が出る', done: true, at: 1799999000000, same: true }, { id: 2, t: '音が鳴る', done: false }], draft: null, curAt: 1799997000000, help: 0 },
+    { id: 'k02', name: 'はなこ', gate: 'wait', tasks: [], draft: [{ id: 1, t: 'おもしろくする', ok: false, q: 'なにが？' }] }, { id: 'k03', name: 'じろう', gate: '', tasks: [], draft: null }] });
+  if (url === '/api/plan' && b.action === 'history') return res({ ok: true, days: [{ date: '2026-12-20', tasks: [{ t: '敵が出る', done: true }], end: { reason: '', next: 'ボスが出る' } }] });
+  if (url === '/api/plan' && b.action === 'passAll') return res({ ok: true, ids: ['k03'] });
   if (url === '/api/health') return res({ ok: true, auth: true });
   if (url === '/api/activity' && b.action === 'stuck') return res({ ok: true, stuck: [{ id: 'k01', name: 'たろう', ex: 'l5e1', fails: 4, hints: 1, err: 'colon', min: 6 }] });
   if (url === '/api/activity' && b.action === 'analysis') return res({ ok: true, days: 30, stats: [{ ex: 'l5e1', starts: 4, tries: 14, firsts: 2, hintfirst: 1, secfirst: 300, e_colon: 6, e_indent: 2 }, { ex: 'l1e1', starts: 4, tries: 5, firsts: 4, hintfirst: 0, secfirst: 120 }, { ex: 'l7q1', starts: 3, tries: 6, firsts: 3, hintfirst: 0, secfirst: 60, p0: 3, p2: 1 }], ai: [{ ex: 'l5e1', q: 'elseってなに？' }, { ex: 'l5e2', q: 'change_x って？' }] });
@@ -37,6 +42,12 @@ w.eval(html.match(/<script>([\s\S]*)<\/script>/)[1]);
   f.elements.uid.value = 'sensei'; f.elements.password.value = 'x';
   f.dispatchEvent(new w.Event('submit', { cancelable: true }));
   await wait(50);
+  { const pr = [...w.document.querySelectorAll('.prow')];
+    ok(pr.length === 3 && /はなこ/.test(pr[0].textContent) && pr[0].querySelector('[data-p=ok]') && pr[0].querySelector('[data-p=back]'), '今日やること：許可待ちの子がいちばん上（OK・もどす）');
+    ok(/作品が変わっていない/.test(pr[1].textContent) && /50分続いています/.test(pr[1].textContent) && !pr[1].querySelector('.tx b'), '今日やること：変わっていない作品・長く続くタスクを知らせる（タスクの文字はそのまま出す）');
+    pr[0].querySelector('[data-p=ok]').click(); await wait(20); ok(sent.some((b) => b.action === 'ok' && b.id === 'k02'), '今日やること：OKを送る');
+    $('.ppass').click(); await wait(30); ok(/1人を通しました/.test($('.pnote').textContent) && !$('.pundo').classList.contains('hidden'), '今日やること：まとめて通す・元にもどす');
+    w.document.querySelector('.prow [data-p=hist]').click(); await wait(30); ok(/12月20日/.test($('.phist:not(.hidden)').textContent) && /敵が出る/.test($('.phist:not(.hidden)').textContent), '今日やること：これまでの記録'); }
   const rows = [...w.document.querySelectorAll('.list tr')];
   ok(rows.length === 2 && rows[0].textContent.includes('abcd2345') && rows[1].textContent.includes('変更済み'), '生徒の一覧（初期パスワード・変更済み）');
   const pr = [...w.document.querySelectorAll('.prog tr')];

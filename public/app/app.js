@@ -2744,6 +2744,21 @@
       fetch('/api/activity', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + A.token() }, body: JSON.stringify({ action: 'log', kind: 'ai', from: 'chat', q: String(q).slice(0, 300) }) }).catch(() => {});
     } catch (e) { /* noop */ }
   }
+  // 今日やること（教室の時間に登録したタスク）：その子の目標に合ったヒントを返せるように、作品の説明に付ける
+  async function planText() {
+    try {
+      const A = window.BlockAuth;
+      const u = A && A.user();
+      if (!u || u.role !== 'student' || !A.token()) return '';
+      const c = new AbortController();
+      const t = setTimeout(() => c.abort(), 2500);
+      const d = await fetch('/api/plan', { method: 'POST', signal: c.signal, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + A.token() }, body: JSON.stringify({ action: 'get' }) }).then((r) => r.json()).finally(() => clearTimeout(t));
+      const l = (d.active && d.plan && d.plan.tasks) || [];
+      if (!l.length) return '';
+      const cur = l.find((x) => !x.done);
+      return '\n\n【今日やること】この子が自分で決めたタスクです。質問がこれに関係していたら、タスクに近づくヒントにしてください（関係ない質問にも、ふつうに答えてよい）。\n' + l.map((x) => (x.done ? '✓ ' : x === cur ? '→（いま）' : '・') + x.t).join('\n');
+    } catch (e) { return ''; }
+  }
   async function send(raw, opts) {
     opts = opts || {};
     const text = String(raw || '').trim();
@@ -2783,7 +2798,8 @@
 
     let lastAiBubble = null;
     try {
-      const dump = (await bridge('getProjectDump')).text;
+      const [dump0, today] = await Promise.all([bridge('getProjectDump'), planText()]);
+      const dump = dump0.text + today;
       const tools = toolsFor(opts.toolLevel ? Math.min(level, opts.toolLevel) : level);
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         const body = {

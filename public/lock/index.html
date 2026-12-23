@@ -5,33 +5,53 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>ログイン</title>
+<link rel="stylesheet" href="/lock/plan.css">
 <style>
-  html, body { margin: 0; height: 100%; background: #E9EDF2; font: 15px/1.6 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: #555B63; }
+  html { color-scheme: light; }
+  html, body { margin: 0; height: 100%; background: transparent; font: 15px/1.6 system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", sans-serif; color: #555B63; }
   .wait { height: 100%; display: flex; align-items: center; justify-content: center; }
 </style>
 </head>
 <body>
 <div class="wait">確認しています…</div>
+<div id="plan" hidden></div>
 <script>
-// Scratch のページの上に重ねて表示する「ログインしないとScratchが使えない」画面
-// 拡張機能の lock.js が、この画面を iframe で重ねる。ログインできたら親に知らせて消してもらう
+// Scratch のページの上に重ねて表示する画面：ログイン → 今日やることの登録（教室の時間の生徒だけ。/lock/plan.js）
+// 拡張機能の lock.js が、この画面を iframe で重ねる。使ってよくなったら親に知らせる
 (function () {
   var PARENT = 'https://scratch.mit.edu';
   var inFrame = window.parent !== window;
-  function tell(kind) { if (inFrame) window.parent.postMessage({ kind: kind }, PARENT); }
+  function tell(m) { if (inFrame) window.parent.postMessage(typeof m === 'string' ? { kind: m } : m, PARENT); }
+  window.BaiLock = { tell: tell, inFrame: inFrame, page: { editor: true, learn: false, app: false }, hello: null };
+  // 親（/bridge/lock.js）が新しい形かどうか。古い形のときは、ログインだけ確かめて外す
+  window.BaiLock.hello = new Promise(function (ok) {
+    window.addEventListener('message', function (e) {
+      if (e.origin !== PARENT || e.source !== window.parent || !e.data) return;
+      if (e.data.kind === 'bai-hello') { window.BaiLock.page = e.data.page || window.BaiLock.page; ok(e.data.v >= 2); }
+    });
+    setTimeout(function () { ok(false); }, 1500);
+  });
   tell('bai-lock-ready');
   window.BlockAuthOptions = { noBack: true, lead: 'Scratchを使う前に、先生からもらったIDとパスワードでログインしてね。' };
-  window.__baiCheck = function () {
+  var running = '';
+  window.__baiCheck = async function () {
     var A = window.BlockAuth;
     var lg = document.querySelector('.lg');
-    if (!A.enabled || (A.user() && (!lg || lg.hidden))) {
-      tell('bai-unlock');
-      if (!inFrame) document.querySelector('.wait').textContent = 'ログインしています。Scratchを使えます。';
+    var u = A.user();
+    if (!(!A.enabled || (u && (!lg || lg.hidden)))) return;
+    if (!inFrame) { document.querySelector('.wait').textContent = 'ログインしています。Scratchを使えます。'; return; }
+    if (A.enabled && u && u.role === 'student' && window.BaiPlan && await window.BaiLock.hello) {
+      if (running === u.id) return;
+      running = u.id;
+      window.BaiPlan.start(u);
+      return;
     }
+    tell('bai-unlock');
   };
   window.addEventListener('blockai-auth', function () { setTimeout(window.__baiCheck, 0); });
 })();
 </script>
+<script src="/lock/plan.js"></script>
 <script src="/app/login.js"></script>
 <script>window.BlockAuth.ready.then(window.__baiCheck);</script>
 </body>

@@ -44,6 +44,27 @@
   table.prog td.none { color: #9AA1AB; }
   table.prog th.step { background: #F3EFFC; color: var(--pd); }
   .hidden { display: none !important; }
+  /* 今日やること */
+  .plist { display: flex; flex-direction: column; gap: 8px; }
+  .prow { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .prow.wait { border-color: #C99700; background: #FFFBEE; }
+  .prow.stuck { border-color: #9A330A; background: #FEF4EF; }
+  .prow .nm { flex: 0 0 130px; }
+  .prow .nm button { border: none; background: none; padding: 0; min-height: 0; font-weight: 700; color: var(--pd); text-decoration: underline; text-align: left; }
+  .prow .tx { flex: 1 1 300px; font-size: 15px; }
+  .prow .tx ul { margin: 0; padding: 0; list-style: none; }
+  .prow .tx li.dn { color: #6A717B; }
+  .prow .tx li.cu { font-weight: 700; }
+  .prow .tx .memo { color: #8A3208; font-size: 14px; }
+  .prow .tx .memo.pl { color: var(--sub); }
+  .prow .st { flex: 0 0 84px; text-align: center; font-size: 14px; font-weight: 700; border-radius: 8px; padding: 3px 6px; background: #E6E9EE; color: #3E444C; }
+  .prow .st.make { background: #D3ECDB; color: #17482A; }
+  .prow .st.wait { background: #FFE08A; color: #4A3400; }
+  .prow .st.stuck { background: #9A330A; color: #fff; }
+  .prow .st.end { background: #E0D4FA; color: #4B23A3; }
+  .prow .ac { flex: 0 1 auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  .prow .ac button { min-height: 36px; padding: 4px 14px; }
+  .phist { flex: 1 1 100%; border-top: 1px solid var(--line); padding-top: 8px; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
   .stk { display: flex; flex-wrap: wrap; gap: 10px; }
   .stk .hk { border: 2px solid #FCA5A5; background: #FEF2F2; border-radius: 10px; padding: 8px 12px; min-width: 220px; font-size: 14px; }
   .stk .hk b { font-size: 15px; }
@@ -84,6 +105,24 @@
     </form>
   </section>
 
+  <section class="card admin hidden plans">
+    <div class="row" style="align-items:center;justify-content:space-between;gap:8px">
+      <h2 style="margin:0">今日やること</h2>
+      <div class="row" style="align-items:center;gap:10px;flex:0 0 auto">
+        <span class="note pinfo"></span>
+        <select class="pday" aria-label="日付" style="font:inherit;min-height:36px;border-radius:8px;border:1.5px solid #C5CCD6;padding:4px 8px"></select>
+        <button type="button" class="pload">更新</button>
+      </div>
+    </div>
+    <div class="note" style="margin:6px 0 10px">教室の時間に、生徒が登録したタスクです。AIか先生がOKするまで、生徒はScratchを使えません。名前をおすと、これまでの記録が見られます。</div>
+    <div class="row" style="align-items:center;gap:8px;margin-bottom:10px">
+      <button type="button" class="ppass">まだの全員をまとめて通す</button>
+      <button type="button" class="pundo hidden">元にもどす</button>
+      <label style="flex:0 0 auto;flex-direction:row;align-items:center;gap:6px"><input class="pon" type="checkbox" checked style="width:18px;height:18px;min-height:0"> この機能を使う</label>
+      <span class="note pnote" aria-live="polite"></span>
+    </div>
+    <div class="plist"></div>
+  </section>
   <section class="card admin hidden allshots">
     <div class="row" style="align-items:center;justify-content:space-between;gap:8px">
       <h2 style="margin:0">みんなの画面（いちばん新しいスクショ）</h2>
@@ -245,6 +284,7 @@
     loadProgress();
     loadMonitor();
     loadAnalysis();
+    loadPlans();
     loadAllShots();
   }
 
@@ -458,6 +498,93 @@
     }
   });
   $('.zoomv').addEventListener('click', () => $('.zoomv').classList.add('hidden'));
+  // ---- 今日やること（生徒のタスク・許可） ----
+  const planApi = (b) => api(b, '/api/plan');
+  const pesc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let plTimer = 0;
+  let plUndo = null;
+  let plHist = ''; // 記録をひらいている生徒
+  const hm = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(11, 16);
+  const mdj = (d) => Number(d.slice(5, 7)) + '月' + Number(d.slice(8)) + '日';
+  async function loadPlans() {
+    clearTimeout(plTimer);
+    const sel = $('.pday');
+    const d = await planApi({ action: 'today', date: sel.value || undefined });
+    const box = $('.plist');
+    if (!d.ok || !d.today) { box.innerHTML = '<div class="msg ng">' + pesc(d.error || '読みこめませんでした') + '</div>'; return; }
+    const days = [d.today].concat((d.days || []).filter((x) => x !== d.today));
+    sel.innerHTML = days.map((x) => '<option value="' + x + '"' + (x === d.date ? ' selected' : '') + '>' + mdj(x) + (x === d.today ? '（今日）' : '') + '</option>').join('');
+    const today = d.date === d.today;
+    $('.pon').checked = d.on;
+    $('.ppass').classList.toggle('hidden', !today || !d.active);
+    $('.pundo').classList.toggle('hidden', !plUndo || !today);
+    const S = { write: ['記入中', 3], wait: ['許可待ち', 0], stuck: ['つまった', 1], make: ['制作中', 4], end: ['終わり', 5], none: ['まだ', 6] };
+    const rows = (d.students || []).map((s) => {
+      const cur = s.tasks.find((t) => !t.done);
+      const n = s.tasks.length, k = s.tasks.filter((t) => t.done).length;
+      const st = !s.gate ? 'none' : s.gate === 'wait' ? 'wait' : s.help ? 'stuck' : s.gate !== 'work' ? 'write' : s.end ? 'end' : 'make';
+      const same = s.tasks.filter((t) => t.same).length;
+      const memo = [];
+      if (s.gate === 'wait') memo.push('？の' + (s.draft || []).filter((x) => !x.ok).length + 'つを見てあげてください');
+      if (s.gate === 'check') memo.push('AIが聞き返しています：' + (s.draft || []).filter((x) => !x.ok).map((x) => x.q).join('／'));
+      if (s.help) memo.push(hm(s.help) + ' から先生を呼んでいます');
+      const mins = cur && s.curAt && today ? Math.round((d.now - s.curAt) / 60000) : 0;
+      if (st === 'make' && mins >= 30) memo.push('いまのタスクが' + mins + '分続いています');
+      if (same && today) memo.push('「できた」が' + same + 'つありますが、作品が変わっていないようです');
+      if (s.pass && !n) memo.push('先生が通しました（タスクはまだ）');
+      const fin = s.end ? (s.end.reason ? 'のこった理由：' + s.end.reason + '　' : '') + (s.end.next ? '次回の1つ目：' + s.end.next : '') : '';
+      return { s, st, cur, n, k, fin, memo: memo.filter(Boolean), same, rank: same && today ? 2 : S[st][1] };
+    }).sort((a, b) => (a.s.sim ? 1 : 0) - (b.s.sim ? 1 : 0) || a.rank - b.rank);
+    const real = rows.filter((r) => !r.s.sim);
+    const c = (k) => real.filter((r) => r.st === k).length;
+    $('.pinfo').textContent = !d.on ? '使わない設定です' : today && !d.active ? '教室の時間の外です' + (d.next ? '。次は ' + d.next : '') : '制作中 ' + c('make') + '　記入中 ' + c('write') + '　許可待ち ' + c('wait') + '　つまった ' + c('stuck') + '　まだ ' + c('none');
+    box.innerHTML = rows.map((r) => {
+      const s = r.s;
+      const list = s.gate === 'work' || !s.draft ? s.tasks.map((t) => '<li class="' + (t.done ? 'dn' : t === r.cur ? 'cu' : '') + '">' + (t.done ? '✓ ' : t === r.cur ? '→ ' : '・') + pesc(t.t) + (t.done && t.at ? '<span class="note">　' + hm(t.at) + '</span>' : '') + '</li>') : s.draft.map((x) => '<li>' + (x.ok ? '✓OK ' : '？ ') + pesc(x.t) + '</li>');
+      const ac = [];
+      if (today) {
+        if (r.st === 'wait') ac.push('<button class="pri" data-p="ok">OK</button><button data-p="back">もどす</button>');
+        else if (r.st === 'write') ac.push('<button data-p="ok">通す</button>');
+        if (s.help) ac.push('<button class="pri" data-p="seen">見に行った</button>');
+        if (r.same) ac.push('<button data-p="flagok">確認した</button>');
+        if (s.sim && s.gate) ac.push('<button data-p="reset">最初からためす</button>');
+      }
+      return '<div class="prow ' + r.st + '" data-id="' + pesc(s.id) + '"><div class="nm"><button type="button" data-p="hist">' + pesc(s.name || s.id) + '</button></div><div class="tx"><ul>' + (list.join('') || '<li class="note">' + (s.sim ? 'ためすときは、この生徒のIDでログインしてScratchを開きます（教室の時間の外でも動きます）' : 'まだ登録していません') + '</li>') + '</ul>' + r.memo.map((m) => '<div class="memo">' + pesc(m) + '</div>').join('') + (r.fin ? '<div class="memo pl">' + pesc(r.fin) + '</div>' : '') + '</div>' +
+        (r.n ? '<div class="note">' + r.k + ' / ' + r.n + '</div>' : '') + '<div class="st ' + r.st + '">' + S[r.st][0] + '</div><div class="ac">' + ac.join('') + '</div><div class="phist hidden"></div></div>';
+    }).join('');
+    if (plHist) showHist(plHist);
+    if (today) plTimer = setTimeout(function again() { if (token && !document.hidden) loadPlans(); else plTimer = setTimeout(again, 5000); }, d.active || rows.some((r) => r.s.sim && r.s.gate) ? 12000 : 60000);
+  }
+  async function showHist(id) {
+    const row = [...document.querySelectorAll('.prow')].find((x) => x.dataset.id === id);
+    if (!row) return;
+    const h = row.querySelector('.phist');
+    const d = await planApi({ action: 'history', id });
+    if (plHist !== id) return;
+    h.classList.remove('hidden');
+    h.innerHTML = (d.days || []).length ? d.days.map((x) => '<div><b>' + mdj(x.date) + '</b>　' + x.tasks.filter((t) => t.done).length + '／' + x.tasks.length + '　' + (x.tasks.map((t) => (t.done ? '✓' : '・') + pesc(t.t)).join('　') || '登録なし') + (x.end && x.end.reason ? '<span class="note">　のこった理由：' + pesc(x.end.reason) + '</span>' : '') + (x.end && x.end.next ? '<span class="note">　次回：' + pesc(x.end.next) + '</span>' : '') + '</div>').join('') : 'まだ記録がありません';
+  }
+  $('.plist').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-p]');
+    if (!b) return;
+    const id = b.closest('.prow').dataset.id;
+    const a = b.dataset.p;
+    if (a === 'hist') { const was = plHist; document.querySelectorAll('.phist').forEach((x) => x.classList.add('hidden')); plHist = was === id ? '' : id; if (plHist) showHist(id); return; }
+    b.disabled = true;
+    const d = await planApi({ action: a, id });
+    $('.pnote').textContent = d.ok ? '' : d.error || 'うまくいきませんでした';
+    loadPlans();
+  });
+  $('.pload').addEventListener('click', loadPlans);
+  $('.pday').addEventListener('change', loadPlans);
+  $('.ppass').addEventListener('click', async () => {
+    const d = await planApi({ action: 'passAll' });
+    plUndo = d.ok && d.ids.length ? d.ids : null;
+    $('.pnote').textContent = d.ok ? (d.ids.length ? d.ids.length + '人を通しました（タスクはあとで登録できます）' : '全員もう入っています') : d.error;
+    loadPlans();
+  });
+  $('.pundo').addEventListener('click', async () => { const ids = plUndo; plUndo = null; await planApi({ action: 'unpass', ids }); $('.pnote').textContent = '元にもどしました'; loadPlans(); });
+  $('.pon').addEventListener('change', async () => { const d = await planApi({ action: 'setOn', on: $('.pon').checked }); $('.pnote').textContent = d.ok ? (d.on ? '使う設定にしました' : '使わない設定にしました（生徒は登録なしでScratchを使えます）') : d.error; loadPlans(); });
   // ---- みんなの画面（生徒ごとのいちばん新しいスクショ） ----
   const shotUrl = {}; // key → 画像の URL（同じ画像は読みこみ直さない）
   let asTimer = 0;

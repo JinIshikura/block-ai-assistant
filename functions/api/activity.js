@@ -6,6 +6,7 @@
 import { getSession, getUser } from '../../lib/auth.js';
 import { actDb, cleanupAct, jstDate, ERR_KINDS } from '../../lib/activity.js';
 import { getClassCfg, inClass } from '../../lib/classtime.js';
+import { planDb, readPlan, planFacts } from '../../lib/plan.js';
 
 const SCRATCH = 'https://scratch.mit.edu';
 const MODEL = 'claude-sonnet-5-5';
@@ -199,7 +200,10 @@ async function collect(env, D, request, id, date) {
     const shots = await D.prepare('SELECT COUNT(*) AS n FROM shots WHERE sid = ? AND date = ?').bind(id, date).first();
     if (!aw.length && !(shots && shots.n)) awaySec = null; // 見守りの記録がない日
   } catch (e) { awaySec = null; }
-  return { learn, projects, ai, awaySec };
+  // 今日やること（登録したタスクと、ふり返り）
+  let plan = null;
+  try { plan = planFacts(await readPlan(await planDb(env), id, date)); } catch (e) { plan = null; }
+  return { learn, projects, ai, awaySec, plan };
 }
 
 const CAT_JP = { motion: '動き', looks: '見た目', sound: '音', event: 'きっかけ（旗・キー・合図）', control: 'くり返し・条件', sensing: '調べる（当たり判定など）', operator: '計算', data: '変数・リスト（点数など）', procedures: '自分で作ったブロック', pen: 'お絵かき', music: '音楽', video: 'カメラ', text2speech: '読み上げ', translate: '翻訳' };
@@ -208,6 +212,7 @@ const CAT_PARENT = { motion: 'キャラクターの動き', looks: 'セリフや
 // 先生の画面と、AIにわたす要点（名前は入れない）
 function summaryLines(f) {
   const out = [];
+  if (f.plan) out.push('今日やること：できた ' + f.plan.done.length + '／' + (f.plan.done.length + f.plan.left.length) + (f.plan.done.length ? '（' + f.plan.done.join('／') + '）' : '') + (f.plan.left.length ? '　のこり：' + f.plan.left.join('／') + (f.plan.reason ? '（' + f.plan.reason + '）' : '') : '') + (f.plan.next ? '　次回の1つ目：' + f.plan.next : ''));
   if (f.learn.length) {
     const lessons = [...new Set(f.learn.map((x) => x.lesson).filter(Boolean))];
     const ok = f.learn.filter((x) => x.cleared);
@@ -233,6 +238,11 @@ function summaryLines(f) {
 const hasCode = (t) => /[A-Za-z_]+\(|[()=<>\[\]]|\b(if|for|while|def|print|say|move|wait)\b/i.test(String(t));
 function factsForAi(f) {
   const out = [];
+  if (f.plan) {
+    if (f.plan.done.length) out.push('この日、自分で決めてできたこと：' + f.plan.done.join('／'));
+    if (f.plan.left.length) out.push('自分で決めたが、次回につづくこと：' + f.plan.left.join('／') + (f.plan.reason ? '（本人の理由：' + f.plan.reason + '）' : ''));
+    if (f.plan.next) out.push('次回、最初にやると本人が決めたこと：' + f.plan.next);
+  }
   if (f.learn.length) {
     const byLesson = {};
     f.learn.forEach((x) => { const k = x.lesson || 'その他'; (byLesson[k] = byLesson[k] || { parent: x.parent, ok: 0, all: 0, dojo: x.dojo, hard: [] }); const g = byLesson[k]; g.all++; if (x.cleared) g.ok++; if (!x.quiz && (x.tries >= 3 || !x.cleared)) g.hard.push(x); });
@@ -275,6 +285,7 @@ async function writeReport(env, lines, memo) {
     '・この教室は、ブロックを並べるScratchから、文字で書くPythonへ進む練習をしている。そのことにふれてもよい。',
     '・授業には自由時間があり、ゲームなどで遊ぶこともあるが、それには一切ふれない。',
     '・自由制作は、子どもが自分で考えて作っている作品。どんな作品で、この日に何を加えたかが目に浮かぶように書く（キャラクターの名前や作品名は、子どもらしい表現ならそのまま使ってよい）。',
+    '・この教室では、はじめに自分で「今日やること」を決め、おわりにふり返っている。自分で決めてやりとげたことは、そのことがわかるように書く。',
     '・AIへの相談は、何について自分で調べ考えたか、という書き方にする。質問の文をそのまま引用しない。',
     '・先生のメモがあれば、いちばん大事な情報として必ず入れる。'
   ].join('\n');

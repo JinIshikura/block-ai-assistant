@@ -22,3 +22,5 @@ node と jsdom、scratch-vm を使う。`learn-vm-test.js` は、課題（course
 `learn-alt.json`（合格するべき別の書き方）は `ALT=tests/learn-alt.json node tests/learn-vm-test.js` でためす。`learn-notpython.json`（合格にしてはいけない書き方）は `learn-stumble-test.js` が使う。
 
 `learn-puzzle-test.js` は、ならべかえ問題の中身（ならべる行を合わせると模範解答になる）と、画面の操作（▶◀・助け舟・自分のコードにもどる・下書きを上書きしない）を確かめる（jsdom）。
+
+今日やること：`plan-test.mjs`（サーバー。`node --experimental-sqlite --no-warnings`）、`plan-flow-test.mjs`・`plan-edge-test.mjs`（ブラウザで通して動かす。`PLAYWRIGHT` に playwright の index.mjs の場所。土台は `plan-browser.mjs`）。

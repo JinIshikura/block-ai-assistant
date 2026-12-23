@@ -1,0 +1,77 @@
+/* 今日やること（/lock/plan.js）の見た目 */
+#plan { color: #1F2328; font-size: 16px; line-height: 1.6; }
+#plan[hidden], #plan [hidden] { display: none !important; }
+#plan * { box-sizing: border-box; min-width: 0; }
+#plan h1, #plan h2, #plan p { margin: 0; }
+#plan button { font: inherit; color: inherit; cursor: pointer; min-height: 44px; border-radius: 10px; border: 1.5px solid #B9C0CC; background: #fff; padding: 7px 14px; text-align: left; line-height: 1.45; }
+#plan button:hover { border-color: #7C4FD0; }
+#plan button:focus-visible, #plan input:focus-visible { outline: 3px solid #FFC43D; outline-offset: 2px; }
+#plan button:disabled { cursor: default; opacity: .7; }
+#plan input { font: inherit; color: inherit; width: 100%; min-height: 46px; border-radius: 10px; border: 1.5px solid #9AA3B2; background: #fff; padding: 7px 12px; }
+#plan .pri { background: #7C4FD0; border-color: #7C4FD0; color: #fff; font-weight: 700; font-size: 18px; min-height: 54px; text-align: center; }
+#plan .pri:hover { background: #6A3FC0; }
+#plan .vio { border: 2px solid #7C4FD0; color: #4B23A3; }
+#plan .sm { font-size: 15px; padding: 5px 12px; min-height: 40px; }
+#plan .on { background: #4B23A3; border-color: #4B23A3; color: #fff; }
+#plan .icon { flex: none; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; }
+#plan .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#plan .col { display: flex; flex-direction: column; gap: 10px; }
+#plan .grow { flex: 1 1 220px; }
+#plan .sub { color: #555B63; font-size: 15px; }
+#plan .err { color: #9A330A; font-size: 15px; }
+#plan .err:empty { display: none; }
+
+/* 画面いっぱい */
+#plan .full { min-height: 100vh; display: flex; justify-content: center; align-items: flex-start; padding: 24px 16px 36px; }
+#plan .card { width: 100%; max-width: 660px; background: #fff; border-radius: 18px; padding: 22px 24px 26px; display: flex; flex-direction: column; gap: 16px; }
+#plan .card.wide { max-width: 1040px; }
+#plan .card h1 { font-size: 25px; line-height: 1.4; }
+#plan .recap { background: #20264A; color: #fff; border-radius: 16px; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; }
+#plan .recap img { flex: none; width: 160px; border-radius: 10px; border: 2px solid #55608F; display: block; }
+#plan .recap div { flex: 1 1 260px; }
+#plan .recap span { font-size: 15px; color: #C9D3F2; display: block; }
+#plan .recap b { font-size: 20px; line-height: 1.45; }
+#plan .msg { background: #FFF1CC; color: #5C4000; border-radius: 10px; padding: 10px 14px; }
+#plan .two { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+#plan .two > .l { flex: 1 1 420px; }
+#plan .two > .r { flex: 1 1 300px; background: #F3EFFC; border-radius: 14px; padding: 14px 16px; }
+#plan .two > .r h2 { font-size: 18px; color: #4B23A3; }
+#plan .empty { border: 1.5px dashed #B9C0CC; border-radius: 12px; padding: 16px; color: #555B63; text-align: center; }
+#plan .item { background: #F6F7F9; border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+#plan .item small { font-size: 14px; color: #4B23A3; font-weight: 700; }
+#plan .item .row { flex-wrap: nowrap; gap: 6px; }
+#plan .no { flex: none; width: 20px; text-align: center; color: #4B23A3; font-weight: 700; }
+#plan .chk { border-radius: 14px; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; background: #E3F3E8; color: #17482A; }
+#plan .chk.ng { background: #FFF1CC; color: #4A3400; }
+#plan .chk .top { display: flex; gap: 10px; align-items: center; font-size: 17px; }
+#plan .chk .top b { flex: 1; }
+#plan .chk svg { flex: none; }
+#plan .chk button, #plan .chk input { color: #1F2328; }
+#plan .chk .vio { color: #4B23A3; font-size: 17px; }
+#plan .box { background: #F3EFFC; border-radius: 12px; padding: 12px 16px; }
+#plan .gray { background: #F3F4F7; border-radius: 12px; padding: 12px 16px; }
+#plan .et { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid #DDE1E8; padding-top: 12px; }
+#plan .et span { flex: 1 1 220px; font-size: 17px; }
+#plan .done { background: #4B23A3; color: #fff; }
+#plan .done button { color: #1F2328; }
+#plan .done .w { background: #fff; color: #1F2328; border-radius: 14px; padding: 12px 16px; }
+#plan .done img { width: 100%; max-width: 300px; border-radius: 12px; display: block; }
+
+/* 小さいバー */
+#plan .bar { width: 100%; background: #fff; border: 2px solid #7C4FD0; border-radius: 12px; overflow: hidden; }
+#plan .pill { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; min-height: 40px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+#plan .pill .cur { flex: 1; font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#plan .pill .now { flex: none; background: #7C4FD0; color: #fff; border-radius: 6px; padding: 0 7px; font-size: 13px; }
+#plan .pill .cnt { flex: none; font-size: 14px; color: #555B63; }
+#plan .pill .icon { width: 36px; height: 34px; min-height: 34px; border-color: transparent; }
+#plan .body { border-top: 1px solid #DDE1E8; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+#plan .tk { border: none !important; background: transparent !important; padding: 4px !important; min-height: 38px !important; width: 100%; display: flex; gap: 10px; align-items: center; }
+#plan .tk span { flex: 1; }
+#plan .tk.dn span { color: #6A717B; }
+#plan .tk.cu span { font-weight: 700; }
+#plan .tk svg { flex: none; }
+#plan .note { font-size: 15px; color: #17482A; }
+#plan .ask { background: #FFF1CC; color: #4A3400; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+#plan .ask b { font-size: 17px; }
+#plan .ask button { color: #1F2328; border-color: #A37A12; min-height: 42px; }
+@media (max-width: 560px) { #plan .item .row { flex-wrap: wrap; justify-content: flex-end; } #plan .item input { flex: 1 1 200px; } }
