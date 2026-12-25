@@ -6,6 +6,7 @@ const H = await boot(); let bad = 0;
 const ok = (c, l) => { console.log((c ? 'OK  ' : 'NG  ') + l); if (!c) bad++; };
 const post = async (n, b, t) => (await H.api[n].onRequestPost({ request: new Request('https://block-ai-assistant.pages.dev/api/' + n, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, t ? { authorization: 'Bearer ' + t } : {}), body: JSON.stringify(b) }), env: H.env })).json();
 const T = (await post('auth', { action: 'login', id: 'sensei', password: 'pw-123456' })).token;
+await post('plan', { action: 'setOn', on: true }, T);
 await post('auth', { action: 'create', students: [{ id: 'kid1', name: 'たろう', password: 'abc123' }, { id: 'kid2', name: 'はなこ', password: 'abc123' }, { id: 'kid3', name: 'じろう', password: 'abc123' }] }, T);
 // パスワード変更ずみにする
 for (const k of ['kid1', 'kid2', 'kid3']) { const u = JSON.parse(H.kv.get('u:' + k)); u.mustChange = false; H.kv.set('u:' + k, JSON.stringify(u)); }

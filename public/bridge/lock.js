@@ -5,7 +5,7 @@
 //  サーバーにつながらないときは、授業が止まらないよう 12 秒で外す。
 //
 //  /lock/ とのやりとり（v2）
-//   ← bai-lock-ready / bai-unlock（外す）/ bai-mode { mode: 'full'|'bar'|'hide', dim, h } / bai-drag { dx, dy, end } / bai-ask { id, what: 'pic'|'sig' }
+//   ← bai-lock-ready / bai-unlock（外す）/ bai-mode { mode: 'full'|'bar'|'hide', dim, h } / bai-drag { dx, dy, end } / bai-ask { id, what: 'pic'|'sig'|'names' }
 //   → bai-hello { v: 2, page } / bai-page { page } / bai-ans { id, value }
 (function () {
   'use strict';
@@ -99,11 +99,18 @@
     });
     return (a >>> 0).toString(36) + (b >>> 0).toString(36);
   }
+  // スプライトの名前（「おすだけで足す」のボタン用。サーバーには送らない）
+  function names() {
+    const vm = window.__blockAiApi && window.__blockAiApi.findVM();
+    if (!vm || !vm.runtime) return '';
+    return vm.runtime.targets.filter((t) => t.isOriginal && !t.isStage).map((t) => String((t.sprite && t.sprite.name) || '')).filter((n) => n && [...n].length <= 12 && !/^(機能_|物理_)/.test(n) && n !== 'HPバー' && n !== '文字').slice(0, 30);
+  }
   async function answer(what) {
     try {
       const p = page();
       if (p.learn || !p.editor || !mine()) return '';
       if (what === 'sig') return sig();
+      if (what === 'names') return names();
       if (what === 'pic') { const r = await bridge('stageFrame'); return (r && r.url) || ''; }
     } catch (e) { /* noop */ }
     return '';

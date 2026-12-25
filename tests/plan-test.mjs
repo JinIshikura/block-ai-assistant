@@ -33,7 +33,16 @@ const T = (await A({ action: 'login', id: 'sensei', password: 'pw-123456' })).to
 await A({ action: 'create', students: [{ id: 'kid1', name: 'たろう', password: 'abc123' }, { id: 'kid2', name: 'はなこ', password: 'abc123' }] }, T);
 const S = (await A({ action: 'login', id: 'kid1', password: 'abc123' })).token;
 const S2 = (await A({ action: 'login', id: 'kid2', password: 'abc123' })).token;
-let r = await X({ action: 'get' }, S);
+let r = await X({ action: 'today' }, T);
+ok(r.on === false, 'はじめは OFF');
+at('2027-01-17T13:01:00'); r = await X({ action: 'get' }, S);
+ok(r.ok && !r.active && r.later, 'OFF のあいだは、教室の時間でも止めない（とちゅうで ON にしたら届くように、また見にくる）');
+r = await X({ action: 'submit', tasks: [{ t: '敵が動く' }] }, S); ok(!r.active && !(await X({ action: 'today' }, T)).students.some((x) => x.gate), 'OFF のあいだは、記録しない');
+kv.set('cfg:plan', JSON.stringify({ on: true })); r = await X({ action: 'today' }, T); ok(!r.on, '前の版の設定（KV）が残っていても OFF から');
+r = await X({ action: 'setOn', on: true }, S); ok(!r.on && !(await X({ action: 'today' }, T)).on, '生徒は ON にできない');
+r = await X({ action: 'setOn', on: true }, T); ok(r.on && (await X({ action: 'get' }, S)).active, '先生が ON にすると、すぐ動く');
+at('2027-01-17T12:50:00');
+r = await X({ action: 'get' }, S);
 ok(r.ok && !r.active && r.later, '教室の前（12:50）は止めない。あとでもう一度見にくる');
 r = await X({ action: 'get' }, T);
 ok(r.ok && !r.active && r.teacher, '先生は止めない');
@@ -102,6 +111,29 @@ await X({ action: 'reset', id: 'kid2' }, T);
 t = await X({ action: 'passAll' }, T); ok(t.ids.join() === 'kid2', 'まだの全員をまとめて通す');
 r = await X({ action: 'get' }, S2); ok(r.plan.gate === 'work' && r.plan.pass, '通された子は使える');
 await X({ action: 'unpass', ids: t.ids }, T); r = await X({ action: 'get' }, S2); ok(r.plan.gate === 'list', '元にもどせる');
+// まとめて許可：書いたタスクも登録・元にもどす・まだ送っていないタスク
+aiMode = 'down'; r = await X({ action: 'submit', tasks: [{ t: '迷路のゴールを作る' }, { t: '敵を2体出す' }] }, S2);
+t = await X({ action: 'today' }, T); ok(kid('kid2').waitAt === T0 && t.aiDown === T0, 'AIが止まっていることと、待ち始めた時刻が、先生にわかる');
+t = await X({ action: 'passAll' }, T); ok(t.made === 1 && t.ids.join() === 'kid2', 'まとめて許可：書いたタスクがある子の人数');
+r = await X({ action: 'get' }, S2); ok(r.plan.gate === 'work' && r.plan.tasks.map((x) => x.t).join() === '迷路のゴールを作る,敵を2体出す' && r.plan.by === 'teacher', 'まとめて許可：書いたタスクが、そのまま今日のタスクになる');
+t = await X({ action: 'unpass', ids: ['kid2'] }, T); r = await X({ action: 'get' }, S2); ok(t.n === 1 && r.plan.gate === 'wait' && r.plan.draft.length === 2 && !r.plan.tasks.length, '元にもどすと、許可待ちにもどる');
+await X({ action: 'passAll' }, T); r = await X({ action: 'get' }, S2); await X({ action: 'tick', id: r.plan.tasks[0].id, done: true }, S2);
+t = await X({ action: 'unpass', ids: ['kid2'] }, T); r = await X({ action: 'get' }, S2); ok(t.n === 0 && r.plan.gate === 'work' && r.plan.tasks[0].done, 'もう進めている子は、元にもどさない');
+r = await X({ action: 'submit', tasks: [{ id: r.plan.tasks[1].id, t: '敵を2体出す' }, { t: '宝箱を置く' }] }, S2); t = await X({ action: 'today' }, T);
+ok(r.plan.gate === 'work' && r.aiDown && r.plan.tasks.length === 3 && kid('kid2').unchecked, 'AIが止まっていても、作業中の変更は止めない（先生には知らせる）');
+await X({ action: 'reset', id: 'kid2' }, T); await X({ action: 'passAll' }, T);
+r = await X({ action: 'adopt', tasks: [{ t: '迷路の絵をかく' }, { t: 'がんばる' }] }, S2); ok(r.plan.gate === 'work' && r.plan.tasks.length === 2 && !r.plan.pass, '先生が通したとき、まだ送っていなかったタスクも登録される');
+await X({ action: 'reset', id: 'kid2' }, T); r = await X({ action: 'adopt', tasks: [{ t: '迷路の絵をかく' }] }, S2); ok(r.plan.gate === 'list' && !r.plan.tasks.length, '先生が通していない子は、確認なしでは登録できない');
+aiMode = 'ok';
+// AIが確認しているあいだに、先生が通した
+{ const f0 = globalThis.fetch; let go; globalThis.fetch = async (...a) => { await new Promise((k) => { go = k; }); return f0(...a); };
+  const w = X({ action: 'submit', tasks: [{ t: 'ゲームをおもしろくする' }] }, S2); while (!go) await new Promise((k) => setTimeout(k, 5)); await X({ action: 'passAll' }, T); globalThis.fetch = f0; go(); r = await w;
+  ok(r.plan.gate === 'work' && r.plan.tasks.length === 1, '確認のとちゅうで先生が通したら、もう止めない'); }
+// あいまいな目標・おすだけのタスク
+await X({ action: 'reset', id: 'kid2' }, T); seen.length = 0;
+r = await X({ action: 'submit', tasks: [{ t: 'ネコがジャンプする' }, { t: '得点が画面に出る' }] }, S2); ok(r.plan.gate === 'work' && !seen.length, 'おすだけのタスクは、AIに聞かずにすぐ始まる');
+await X({ action: 'reset', id: 'kid2' }, T); r = await X({ action: 'submit', tasks: [{ t: 'がんばる' }] }, S2); ok(r.plan.gate === 'check' && r.plan.draft[0].q && r.plan.draft[0].opts.length === 3, 'AIがOKと言っても、「がんばる」は聞き返す');
+await X({ action: 'reset', id: 'kid2' }, T);
 // 使える人
 r = await X({ action: 'today' }, S); ok(!r.ok, '生徒は先生の操作ができない');
 r = await X({ action: 'get' }, 'x'.repeat(10)); ok(r.status === 401, 'ログインしていないと使えない');
@@ -138,7 +170,14 @@ r = await X({ action: 'get' }, S4); ok(r.active && r.sim && r.plan.gate === 'lis
 r = await X({ action: 'submit', tasks: [{ t: '敵を2体出す' }] }, S4); ok(r.mid === T0 + 3 * 60e3 && r.end === T0 + 8 * 60e3, '3分後に途中の質問、8分後にふり返り');
 // 生徒を消す
 await A({ action: 'delete', id: 'kid1' }, T); t = await X({ action: 'history', id: 'kid1' }, T); ok(!t.days.length, '生徒を消すと、登録も消える');
+// OFF でも、シミュレーション用の生徒だけは動く
+await X({ action: 'setOn', on: false }, T); r = await X({ action: 'get' }, S4); ok(r.active && r.sim, 'OFF のあいだも、シミュレーション用の生徒で試せる'); r = await X({ action: 'get' }, S2); ok(!r.active, '（ほかの生徒は止めない）');
+await X({ action: 'reset', id: 'sim01' }, T); t = await X({ action: 'passAll' }, T); ok(!t.ids.includes('sim01'), 'まとめて許可：ためしていないときは、シミュレーション用の生徒をふくめない');
+aiMode = 'down'; await X({ action: 'submit', tasks: [{ t: '宝箱を置く' }] }, S4); t = await X({ action: 'passAll' }, T); ok(t.ids.includes('sim01'), 'まとめて許可：ためしているときは、ふくめる'); aiMode = 'ok';
 // 部品
+{ const V = ['がんばる', '頑張ります！', 'もっとがんばる', 'いろいろする', 'ゲームを作る', 'ゲーム', 'つづきをやる', 'おもしろくする', 'ゲームを完成させる', 'スクラッチをする', 'わからない', 'とくになし', 'なんでも'], N = ['敵が動く', 'ボスを出す', 'ゲームオーバーを作る', 'ジャンプ', 'ゲームのタイトルを作る', 'ネコのアニメを作る', 'スコア', '音をつける', 'バグを直す', '敵をかわいくする', 'つづきの面を作る', P.LEARN_TASK].concat(P.WHOLE, P.ACTS.map((a) => 'ネコ' + a));
+  ok(V.every(P.vague) && !N.some(P.vague), 'あいまいな書き方の見分け ' + V.filter((x) => !P.vague(x)) + ' / ' + N.filter(P.vague)); }
+ok(P.isTap('ネコがジャンプする') && !P.isTap('がジャンプする') && !P.isTap('がんばる'), 'おすだけのタスクの見分け');
 ok(P.junk('あああ') && P.junk('asdf') && P.junk('123') && P.junk('。。') && !P.junk('敵を出す') && !P.junk('BGMをつける') && !P.junk('ジャンプ'), '意味のない文字の見分け');
 ok(P.dayWindow(Object.assign({}, DEFAULT_CFG, { mode: 'weekly', day: 1, start: '19:00', end: '21:00' }), false, null, T0).active, '毎週の設定でも動く');
 console.log(bad ? 'NG ' + bad : 'すべてOK');
