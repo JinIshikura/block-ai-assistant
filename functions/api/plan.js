@@ -43,6 +43,7 @@ async function student(env, D, s, b) {
   const cfg = await getClassCfg(env);
   const sim = s.id === SIM_ID;
   const conf = D ? await P.planCfg(D, now) : { on: false, aiDown: 0 };
+  const quick = conf.aiDown > 0 && now - conf.aiDown < P.AI_QUICK_MS;
   const on = !!D && (conf.on || sim); // OFF のあいだも、シミュレーション用の生徒だけは動く
   let p = on ? await P.readPlan(D, s.id, date) : null;
   const win = P.dayWindow(cfg, sim, p, now);
@@ -75,10 +76,10 @@ async function student(env, D, s, b) {
       let ai = true;
       if (ask.length) {
         try {
-          const r = await P.checkTasks(env, ask, await workInfo(D, s.id, win, now));
+          const r = await P.checkTasks(env, ask, await workInfo(D, s.id, win, now), quick);
           ask.forEach((x) => grade(x, r[x.id]));
         } catch (e) { ai = false; console.log('plan check', e && e.message); ask.forEach((x) => { x.q = ''; x.opts = []; }); }
-        await P.noteAi(D, ai, conf, Date.now());
+        if (ai || !quick) await P.noteAi(D, ai, conf, Date.now());
       }
       const before = P.approved(p);
       return upd((q) => {
@@ -106,7 +107,7 @@ async function student(env, D, s, b) {
       if (x.tries >= 2) return fail('3つから1つえらんでね');
       let r;
       if (P.isTap(t)) return upd((q) => { const y = (q.draft || []).find((z) => z.id === x.id); if (!y) return false; y.t = t; grade(y, null); });
-      try { r = (await P.checkTasks(env, [{ id: x.id, t }], await workInfo(D, s.id, win, now)))[x.id]; } catch (e) { await P.noteAi(D, false, conf, Date.now()); return upd((q) => { const y = (q.draft || []).find((z) => z.id === x.id); if (y) { y.t = t; P.toWait(q, now); } }, { aiDown: true }); }
+      try { r = (await P.checkTasks(env, [{ id: x.id, t }], await workInfo(D, s.id, win, now), quick))[x.id]; } catch (e) { if (!quick) await P.noteAi(D, false, conf, Date.now()); return upd((q) => { const y = (q.draft || []).find((z) => z.id === x.id); if (y) { y.t = t; P.toWait(q, now); } }, { aiDown: true }); }
       return upd((q) => { const y = (q.draft || []).find((z) => z.id === x.id); if (!y) return false; y.t = t; grade(y, r); });
     }
     case 'pick':
