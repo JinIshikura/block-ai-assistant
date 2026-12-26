@@ -45,26 +45,73 @@
   table.prog th.step { background: #F3EFFC; color: var(--pd); }
   .hidden { display: none !important; }
   /* 今日やること */
+  .psw { border: 1.5px solid var(--line); background: #F6F7F9; border-radius: 12px; padding: 12px 14px; margin: 12px 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  .psw.on { border-color: #1F7A42; background: #EFF8F2; }
+  .psw .pon { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px 4px 6px; border-radius: 999px; border: 1.5px solid #8A929D; background: #fff; font-size: 20px; font-weight: 700; color: #3E444C; }
+  .psw.on .pon { border-color: #1F7A42; color: #1F5A32; }
+  .psw .pkn { width: 68px; height: 36px; border-radius: 999px; background: #8A929D; position: relative; transition: background .15s; }
+  .psw .pkn::after { content: ""; position: absolute; left: 4px; top: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .psw.on .pkn { background: #1F7A42; }
+  .psw.on .pkn::after { left: 36px; }
+  .psw .psl { min-width: 42px; text-align: left; }
+  .psw .pst { flex: 1 1 320px; }
+  .psw .psn { flex: 1 1 100%; }
+  .plans [aria-disabled="true"] { opacity: .55; cursor: default; }
+  .plans button:focus-visible, .plans select:focus-visible { outline: 3px solid var(--p); outline-offset: 2px; }
+  .pbar { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  .pbar.wait { border-color: #C99700; background: #FFFBEE; }
+  .pbar.down { border: 2px solid #9A330A; background: #FDE7DD; }
+  .pbar .pbt { flex: 1 1 280px; }
+  .pbar.wait .pbt { font-weight: 700; }
+  .pbar.down .pbt { font-weight: 700; font-size: 16px; color: #7A2606; }
+  .pbar .ppass { flex: 0 0 auto; min-height: 48px; padding: 8px 20px; font-size: 16px; font-weight: 700; border-color: var(--p); }
+  .pbar .ppass:not(.pri) { color: var(--pd); }
+  .pbar .pres { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  .pbar .pundo { min-height: 44px; }
+  .plans .perr { margin-bottom: 10px; }
+  .plans .pinfo { margin-bottom: 8px; }
   .plist { display: flex; flex-direction: column; gap: 8px; }
   .prow { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .prow .pin { display: contents; }
   .prow.wait { border-color: #C99700; background: #FFFBEE; }
   .prow.stuck { border-color: #9A330A; background: #FEF4EF; }
-  .prow .nm { flex: 0 0 130px; }
+  .prow.dim { background: #F6F7F9; border-color: var(--line); color: #5F6670; }
+  .prow.dim .st.st { background: #E6E9EE; color: #3E444C; }
+  .prow .nm { flex: 0 0 142px; }
   .prow .nm button { border: none; background: none; padding: 0; min-height: 0; font-weight: 700; color: var(--pd); text-decoration: underline; text-align: left; }
-  .prow .tx { flex: 1 1 300px; font-size: 15px; }
+  .prow .tx { flex: 1 1 300px; font-size: 15px; min-width: 0; overflow-wrap: anywhere; }
   .prow .tx ul { margin: 0; padding: 0; list-style: none; }
   .prow .tx li.dn { color: #6A717B; }
   .prow .tx li.cu { font-weight: 700; }
   .prow .tx .memo { color: #8A3208; font-size: 14px; }
+  .prow .tx .memo.wt { font-weight: 700; }
   .prow .tx .memo.pl { color: var(--sub); }
+  .prow .tx .memo.un { color: var(--sub); font-size: 13px; }
   .prow .st { flex: 0 0 84px; text-align: center; font-size: 14px; font-weight: 700; border-radius: 8px; padding: 3px 6px; background: #E6E9EE; color: #3E444C; }
   .prow .st.make { background: #D3ECDB; color: #17482A; }
   .prow .st.wait { background: #FFE08A; color: #4A3400; }
   .prow .st.stuck { background: #9A330A; color: #fff; }
   .prow .st.end { background: #E0D4FA; color: #4B23A3; }
-  .prow .ac { flex: 0 1 auto; display: flex; gap: 6px; flex-wrap: wrap; }
-  .prow .ac button { min-height: 36px; padding: 4px 14px; }
-  .phist { flex: 1 1 100%; border-top: 1px solid var(--line); padding-top: 8px; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .prow .ac { flex: 0 1 auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .prow .ac:empty { display: none; }
+  .prow .ac button { min-height: 44px; padding: 4px 16px; }
+  .phist { flex: 1 1 100%; order: 9; border-top: 1px solid var(--line); padding-top: 8px; font-size: 14px; display: flex; flex-direction: column; gap: 6px; }
+  @media (pointer: coarse) { .prow .nm button { min-height: 44px; } }
+  @media (max-width: 640px) {
+    .plans { padding: 14px 12px; }
+    .psw, .pbar, .prow { padding: 10px 12px; }
+    .plans .pday, .plans .pload { min-height: 44px !important; }
+    .psw .pst, .pbar .pbt { flex-basis: 100%; }
+    .pbar .ppass { flex: 1 1 100%; }
+    .prow .nm { order: 1; flex: 1 1 100px; }
+    .prow .nm button { min-height: 44px; font-size: 16px; }
+    .prow.none .emp { display: none; }
+    .prow .ct { order: 2; }
+    .prow .st { order: 3; }
+    .prow .tx { order: 4; flex: 1 1 100%; }
+    .prow .ac { order: 5; flex: 1 1 100%; }
+    .prow .ac button { flex: 1 1 110px; }
+  }
   .stk { display: flex; flex-wrap: wrap; gap: 10px; }
   .stk .hk { border: 2px solid #FCA5A5; background: #FEF2F2; border-radius: 10px; padding: 8px 12px; min-width: 220px; font-size: 14px; }
   .stk .hk b { font-size: 15px; }
@@ -109,18 +156,22 @@
     <div class="row" style="align-items:center;justify-content:space-between;gap:8px">
       <h2 style="margin:0">今日やること</h2>
       <div class="row" style="align-items:center;gap:10px;flex:0 0 auto">
-        <span class="note pinfo"></span>
-        <select class="pday" aria-label="日付" style="font:inherit;min-height:36px;border-radius:8px;border:1.5px solid #C5CCD6;padding:4px 8px"></select>
+        <select class="pday" aria-label="日付" style="font:inherit;min-height:40px;border-radius:8px;border:1.5px solid #C5CCD6;padding:4px 8px"></select>
         <button type="button" class="pload">更新</button>
       </div>
     </div>
-    <div class="note" style="margin:6px 0 10px">教室の時間に、生徒が登録したタスクです。AIか先生がOKするまで、生徒はScratchを使えません。名前をおすと、これまでの記録が見られます。</div>
-    <div class="row" style="align-items:center;gap:8px;margin-bottom:10px">
-      <button type="button" class="ppass">まだの全員をまとめて通す</button>
-      <button type="button" class="pundo hidden">元にもどす</button>
-      <label style="flex:0 0 auto;flex-direction:row;align-items:center;gap:6px"><input class="pon" type="checkbox" checked style="width:18px;height:18px;min-height:0"> この機能を使う</label>
-      <span class="note pnote" aria-live="polite"></span>
+    <div class="psw">
+      <button type="button" class="pon" role="switch" aria-checked="false" aria-disabled="true" aria-label="「今日やること」を使う" aria-describedby="pst"><span class="pkn" aria-hidden="true"></span><span class="psl" aria-hidden="true">―</span></button>
+      <div class="pst" id="pst">読みこんでいます…</div>
+      <div class="msg psn hidden" role="status"></div>
     </div>
+    <div class="pbar hidden">
+      <div class="pbt" role="status"></div>
+      <button type="button" class="ppass">全員をまとめて許可</button>
+      <div class="pres hidden"><span class="pnote" role="status"></span><button type="button" class="pundo hidden">元にもどす</button></div>
+    </div>
+    <div class="msg ng perr hidden" role="status"></div>
+    <div class="note pinfo"></div>
     <div class="plist"></div>
   </section>
   <section class="card admin hidden allshots">
@@ -499,92 +550,281 @@
   });
   $('.zoomv').addEventListener('click', () => $('.zoomv').classList.add('hidden'));
   // ---- 今日やること（生徒のタスク・許可） ----
-  const planApi = (b) => api(b, '/api/plan');
+  // 通信できないとき・返事がないときも、例外にせず { ok: false, error } で返す
+  const planApi = (b) => Promise.race([api(b, '/api/plan'), new Promise((r) => setTimeout(() => r({ ok: false, error: '返事がありませんでした' }), 20000))]).catch(() => ({ ok: false, error: '通信できませんでした' }));
   const pesc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  let plTimer = 0;
-  let plUndo = null;
-  let plHist = ''; // 記録をひらいている生徒
+  const setTx = (el, t) => { if (el.textContent !== t) el.textContent = t; }; // 同じ文なら書きかえない（読み上げがくり返さないように）
   const hm = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(11, 16);
   const mdj = (d) => Number(d.slice(5, 7)) + '月' + Number(d.slice(8)) + '日';
-  async function loadPlans() {
-    clearTimeout(plTimer);
-    const sel = $('.pday');
-    const d = await planApi({ action: 'today', date: sel.value || undefined });
-    const box = $('.plist');
-    if (!d.ok || !d.today) { box.innerHTML = '<div class="msg ng">' + pesc(d.error || '読みこめませんでした') + '</div>'; return; }
-    const days = [d.today].concat((d.days || []).filter((x) => x !== d.today));
-    sel.innerHTML = days.map((x) => '<option value="' + x + '"' + (x === d.date ? ' selected' : '') + '>' + mdj(x) + (x === d.today ? '（今日）' : '') + '</option>').join('');
-    const today = d.date === d.today;
-    $('.pon').checked = d.on;
-    $('.ppass').classList.toggle('hidden', !today || !d.active);
-    $('.pundo').classList.toggle('hidden', !plUndo || !today);
-    const S = { write: ['記入中', 3], wait: ['許可待ち', 0], stuck: ['つまった', 1], make: ['制作中', 4], end: ['終わり', 5], none: ['まだ', 6] };
-    const rows = (d.students || []).map((s) => {
+  const PL_TITLE = document.title;
+  const UNDO_MS = 10 * 60e3; // 「元にもどす」を出しておく時間
+  const PL_ST = { write: ['記入中', 3], wait: ['許可待ち', 0], stuck: ['つまった', 1], make: ['制作中', 4], end: ['終わり', 5], none: ['まだ', 6] };
+  let plTimer = 0;
+  let plSeq = 0; // 問い合わせの番号。いちばん新しいものの返事だけを使う
+  let plNow = null; // 今日のようす（サーバーの返事）
+  let plDay = ''; // えらんでいる前の日（'' は今日）
+  let plPast = null; // 前の日の記録
+  let plUndo = null; // { ids, at }
+  let plHist = ''; // 記録をひらいている生徒
+  let plSw = null; // 切りかえ中のスイッチの向き
+  let plPassing = false;
+  let plSay = 0;
+  const plBusy = new Set(); // 送っている途中の生徒
+  const plErr = {}; // 生徒ごとの、うまくいかなかった知らせ
+  const plTrying = (s) => !!(s.sim && s.gate && !s.end); // シミュレーション用でためしている途中
+
+  function plRows(d, today) {
+    return (d.students || []).map((s) => {
       const cur = s.tasks.find((t) => !t.done);
       const n = s.tasks.length, k = s.tasks.filter((t) => t.done).length;
-      const st = !s.gate ? 'none' : s.gate === 'wait' ? 'wait' : s.help ? 'stuck' : s.gate !== 'work' ? 'write' : s.end ? 'end' : 'make';
-      const same = s.tasks.filter((t) => t.same).length;
+      const st = !s.gate || (s.gate === 'list' && !n && !s.draft) ? 'none' : s.gate === 'wait' ? 'wait' : s.help ? 'stuck' : s.gate !== 'work' ? 'write' : s.end ? 'end' : 'make';
+      const act = today && !!(d.on || s.sim); // OFF のときは、生徒の知らせは出さない
+      const same = act ? s.tasks.filter((t) => t.same).length : 0;
       const memo = [];
-      if (s.gate === 'wait') memo.push('？の' + (s.draft || []).filter((x) => !x.ok).length + 'つを見てあげてください');
-      if (s.gate === 'check') memo.push('AIが聞き返しています：' + (s.draft || []).filter((x) => !x.ok).map((x) => x.q).join('／'));
-      if (s.help) memo.push(hm(s.help) + ' から先生を呼んでいます');
-      const mins = cur && s.curAt && today ? Math.round((d.now - s.curAt) / 60000) : 0;
-      if (st === 'make' && mins >= 30) memo.push('いまのタスクが' + mins + '分続いています');
-      if (same && today) memo.push('「できた」が' + same + 'つありますが、作品が変わっていないようです');
-      if (s.pass && !n) memo.push('先生が通しました（タスクはまだ）');
-      const fin = s.end ? (s.end.reason ? 'のこった理由：' + s.end.reason + '　' : '') + (s.end.next ? '次回の1つ目：' + s.end.next : '') : '';
-      return { s, st, cur, n, k, fin, memo: memo.filter(Boolean), same, rank: same && today ? 2 : S[st][1] };
-    }).sort((a, b) => (a.s.sim ? 1 : 0) - (b.s.sim ? 1 : 0) || a.rank - b.rank);
-    const real = rows.filter((r) => !r.s.sim);
-    const c = (k) => real.filter((r) => r.st === k).length;
-    $('.pinfo').textContent = !d.on ? '使わない設定です' : today && !d.active ? '教室の時間の外です' + (d.next ? '。次は ' + d.next : '') : '制作中 ' + c('make') + '　記入中 ' + c('write') + '　許可待ち ' + c('wait') + '　つまった ' + c('stuck') + '　まだ ' + c('none');
-    box.innerHTML = rows.map((r) => {
-      const s = r.s;
-      const list = s.gate === 'work' || !s.draft ? s.tasks.map((t) => '<li class="' + (t.done ? 'dn' : t === r.cur ? 'cu' : '') + '">' + (t.done ? '✓ ' : t === r.cur ? '→ ' : '・') + pesc(t.t) + (t.done && t.at ? '<span class="note">　' + hm(t.at) + '</span>' : '') + '</li>') : s.draft.map((x) => '<li>' + (x.ok ? '✓OK ' : '？ ') + pesc(x.t) + '</li>');
-      const ac = [];
-      if (today) {
-        if (r.st === 'wait') ac.push('<button class="pri" data-p="ok">OK</button><button data-p="back">もどす</button>');
-        else if (r.st === 'write') ac.push('<button data-p="ok">通す</button>');
-        if (s.help) ac.push('<button class="pri" data-p="seen">見に行った</button>');
-        if (r.same) ac.push('<button data-p="flagok">確認した</button>');
-        if (s.sim && s.gate) ac.push('<button data-p="reset">最初からためす</button>');
+      const add = (t, c) => memo.push('<div class="memo' + (c ? ' ' + c : '') + '">' + pesc(t) + '</div>');
+      if (act) {
+        const left = (s.draft || []).filter((x) => !x.ok);
+        if (s.gate === 'wait') {
+          const w = s.waitAt ? Math.floor((d.now - s.waitAt) / 60000) : -1;
+          if (w >= 0) add(w < 1 ? '待ちはじめたところです' : w + '分待っています', 'wt');
+          if (left.length && left.length < s.draft.length) add('？の' + left.length + 'つを見てあげてください');
+        }
+        if (s.gate === 'check' && left.length) add('AIが聞き返しています：' + left.map((x) => x.q).filter(Boolean).join('／'));
+        if (s.help) add(hm(s.help) + ' から先生を呼んでいます');
+        const mins = cur && s.curAt ? Math.round((d.now - s.curAt) / 60000) : 0;
+        if (st === 'make' && mins >= 30) add('いまのタスクが' + mins + '分続いています');
+        if (same) add('「できた」が' + same + 'つありますが、作品が変わっていないようです');
       }
-      return '<div class="prow ' + r.st + '" data-id="' + pesc(s.id) + '"><div class="nm"><button type="button" data-p="hist">' + pesc(s.name || s.id) + '</button></div><div class="tx"><ul>' + (list.join('') || '<li class="note">' + (s.sim ? 'ためすときは、この生徒のIDでログインしてScratchを開きます（教室の時間の外でも動きます）' : 'まだ登録していません') + '</li>') + '</ul>' + r.memo.map((m) => '<div class="memo">' + pesc(m) + '</div>').join('') + (r.fin ? '<div class="memo pl">' + pesc(r.fin) + '</div>' : '') + '</div>' +
-        (r.n ? '<div class="note">' + r.k + ' / ' + r.n + '</div>' : '') + '<div class="st ' + r.st + '">' + S[r.st][0] + '</div><div class="ac">' + ac.join('') + '</div><div class="phist hidden"></div></div>';
-    }).join('');
-    if (plHist) showHist(plHist);
-    if (today) plTimer = setTimeout(function again() { if (token && !document.hidden) loadPlans(); else plTimer = setTimeout(again, 5000); }, d.active || rows.some((r) => r.s.sim && r.s.gate) ? 12000 : 60000);
+      if (s.pass && !n) add('先生が許可しました（タスクはまだ）', 'pl');
+      if (s.unchecked) add('AIの確認なしで変更しました', 'un');
+      if (s.end && (s.end.reason || s.end.next)) add((s.end.reason ? 'のこった理由：' + s.end.reason + '　' : '') + (s.end.next ? '次回の1つ目：' + s.end.next : ''), 'pl');
+      if (act && plErr[s.id]) add(plErr[s.id]);
+      return { s, st, cur, n, k, same, memo, rank: same ? Math.min(2, PL_ST[st][1]) : PL_ST[st][1], since: (st === 'wait' ? s.waitAt : st === 'stuck' ? s.help : 0) || Infinity };
+    }).sort((a, b) => (a.s.sim ? 1 : 0) - (b.s.sim ? 1 : 0) || a.rank - b.rank || (a.since === b.since ? 0 : a.since - b.since));
   }
+  function plRowHtml(r, o) {
+    const s = r.s;
+    const list = s.gate === 'work' || !s.draft ? s.tasks.map((t) => '<li class="' + (t.done ? 'dn' : t === r.cur ? 'cu' : '') + '">' + (t.done ? '✓ ' : t === r.cur ? '→ ' : '・') + pesc(t.t) + (t.done && t.at ? '<span class="note">　' + hm(t.at) + '</span>' : '') + '</li>') : s.draft.map((x) => '<li>' + (x.ok ? '✓OK ' : '？ ') + pesc(x.t) + '</li>');
+    if (!list.length && s.sim && o.today && !s.gate) list.push('<li class="note">' + (o.on ? 'ためすときは、' : 'OFFのままでも、ためせます。') + pesc(s.id) + ' でログインして Scratch を開きます（教室の時間の外でも動きます）</li>');
+    else if (!list.length && !s.pass) list.push('<li class="note emp">まだ登録していません</li>');
+    const ac = [];
+    const bt = (p, t, c) => ac.push('<button type="button"' + (c ? ' class="pri"' : '') + ' data-p="' + p + '"' + (plBusy.has(s.id) ? ' aria-disabled="true"' : '') + '>' + t + '</button>');
+    if (o.today && (o.on || s.sim)) {
+      if (s.gate === 'wait') { bt('ok', '許可', 1); bt('back', 'もどす'); } else if (r.st !== 'none' && s.gate !== 'work') bt('ok', '許可');
+      if (s.help) bt('seen', '見に行った', s.gate !== 'wait');
+      if (r.same || s.unchecked) bt('flagok', '確認した');
+      if (s.sim && s.gate) bt('reset', '最初からためす');
+    }
+    return '<div class="nm"><button type="button" data-p="hist" aria-expanded="' + (plHist === s.id) + '">' + pesc(s.name || s.id) + '</button></div><div class="tx"><ul>' + list.join('') + '</ul>' + r.memo.join('') + '</div>' +
+      (r.n ? '<div class="note ct">' + r.k + ' / ' + r.n + '</div>' : '') + '<div class="st ' + r.st + '">' + PL_ST[r.st][0] + '</div><div class="ac">' + ac.join('') + '</div>';
+  }
+
+  // 一覧をかく。変わった行だけを直し、ボタンをおそうとしている間は行を動かさない
+  let plMoveAt = 0; // 一覧の上で、マウスや指が最後に動いた時刻
+  let plHeld = 0; // かき直しを待っている時刻
+  let plLater = 0;
+  ['pointermove', 'pointerdown', 'touchmove'].forEach((ev) => $('.plist').addEventListener(ev, () => { plMoveAt = Date.now(); }, { passive: true }));
+  function plOnButton() {
+    // 指でさわる画面では、はなしたあとも :hover が残るので、マウスのときだけ見る
+    const mouse = !window.matchMedia || window.matchMedia('(hover: hover)').matches;
+    try { return !!document.querySelector('.plist button:focus-visible' + (mouse ? ', .plist button:hover' : '')); } catch (e) { return false; }
+  }
+  function drawList(own) {
+    clearTimeout(plLater);
+    const d = plDay ? plPast : plNow;
+    const box = $('.plist');
+    if (!d) { box.textContent = ''; return; }
+    const moving = Date.now() - plMoveAt < 1500;
+    if (moving && !own && box.children.length) {
+      plHeld = plHeld || Date.now();
+      if (Date.now() - plHeld < 8000) { plLater = setTimeout(drawList, 500); return; }
+    }
+    plHeld = 0;
+    const o = { today: !plDay, on: d.on };
+    let rows = plRows(d, o.today);
+    // OFF のときは短く：ためし方と、もう記録がある子だけ
+    if (o.today && !o.on) rows = rows.filter((r) => r.s.sim || r.s.gate);
+    const old = new Map([...box.children].map((x) => [x.dataset.id, x]));
+    const want = rows.map((r) => r.s.id).join('\n');
+    if (moving || plOnButton()) {
+      const at = [...old.keys()];
+      const pos = (r) => { const i = at.indexOf(r.s.id); return i < 0 ? at.length : i; };
+      rows.sort((a, b) => pos(a) - pos(b));
+      if (rows.map((r) => r.s.id).join('\n') !== want) plLater = setTimeout(drawList, 700); // はなれたら、ならべ直す
+    }
+    old.forEach((el, id) => { if (!rows.some((r) => r.s.id === id)) el.remove(); });
+    rows.forEach((r, i) => {
+      let el = old.get(r.s.id);
+      if (!el) { el = document.createElement('div'); el.dataset.id = r.s.id; el.innerHTML = '<div class="pin"></div><div class="phist hidden"></div>'; }
+      el.className = 'prow ' + r.st + (o.today && !o.on && !r.s.sim ? ' dim' : '');
+      const h = plRowHtml(r, o);
+      if (el.plHtml !== h) {
+        const f = el.contains(document.activeElement) && document.activeElement.dataset.p;
+        el.firstElementChild.innerHTML = h;
+        const again = !!el.plHtml;
+        el.plHtml = h;
+        if (f) (el.querySelector('[data-p="' + f + '"]') || el.querySelector('[data-p=hist]')).focus({ preventScroll: true });
+        if (again && plHist === r.s.id) showHist(plHist);
+      }
+      if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+    });
+  }
+  // スイッチ・まとめて許可・題名
+  function drawHead() {
+    const d = plNow;
+    if (!d) return;
+    const on = plSw === null ? !!d.on : plSw;
+    $('.psw').classList.toggle('on', on);
+    $('.pon').setAttribute('aria-checked', String(on));
+    $('.pon').setAttribute('aria-disabled', String(plSw !== null));
+    setTx($('.psl'), on ? 'ON' : 'OFF');
+    const none = '次の教室の日が決まっていません。下の「教室の日程」で決めてください。';
+    setTx($('.pst'), on
+      ? 'ONです。教室の時間に、生徒が Scratch を開くと登録の画面が出ます。' + (d.active ? '' : d.next ? '次の教室は、' + d.next + 'です。' : none)
+      : 'いまはOFFです。生徒は今までどおり Scratch を使えます。' + (d.active ? 'ONにすると、1分ほどで生徒の画面に出ます。' : d.next ? 'ONにすると、次の教室（' + d.next + '）から動きます。' : none));
+    const live = d.on && d.active;
+    // 数えるのは、教室の時間中の生徒と、ためしている途中のシミュレーション用だけ
+    const rows = plRows(d, true).filter((r) => (r.s.sim ? plTrying(r.s) : live));
+    const c = (k) => rows.filter((r) => r.st === k).length;
+    const w = c('wait');
+    const show = live || rows.length > 0;
+    $('.pbar').classList.toggle('hidden', !show);
+    $('.pbar').classList.toggle('down', !!d.aiDown && w > 0);
+    $('.pbar').classList.toggle('wait', !!d.aiDown !== w > 0);
+    setTx($('.pbt'), (plDay ? '今日：' : '') + (d.aiDown ? 'AIが返事をしていません。' + (w ? w + '人が許可を待っています' : 'いま許可を待っている人はいません') : w ? w + '人が許可を待っています' : '許可を待っている人はいません'));
+    const pb = $('.ppass');
+    pb.classList.toggle('pri', w > 0);
+    pb.setAttribute('aria-disabled', String(plPassing));
+    setTx(pb, plPassing ? '許可しています…' : '全員をまとめて許可' + (w ? '（' + w + '人待ち）' : ''));
+    if (plUndo && Date.now() - plUndo.at > UNDO_MS) { plUndo = null; setTx($('.pnote'), ''); }
+    $('.pundo').classList.toggle('hidden', !plUndo);
+    $('.pres').classList.toggle('hidden', !plUndo && !$('.pnote').textContent);
+    setTx($('.pinfo'), plDay ? mdj(plDay) + 'の記録を見ています'
+      : show ? '制作中 ' + c('make') + '　記入中 ' + c('write') + '　許可待ち ' + w + '　つまった ' + c('stuck') + '　まだ ' + c('none') + (c('end') ? '　終わり ' + c('end') : '')
+      : d.on ? '名前をおすと、これまでの記録が見られます' : '');
+    plSetTitle(w + c('stuck'));
+    // 日付：変わったときだけ作り直す（えらんでいる途中で閉じないように）
+    const sel = $('.pday');
+    const days = [d.today].concat((d.days || []).filter((x) => x !== d.today));
+    if (plDay && !days.includes(plDay)) days.push(plDay);
+    const h = days.map((x) => '<option value="' + pesc(x === d.today ? '' : x) + '">' + mdj(x) + (x === d.today ? '（今日）' : '') + '</option>').join('');
+    if (sel.plHtml !== h) { sel.innerHTML = h; sel.plHtml = h; }
+    if (sel.value !== plDay) sel.value = plDay;
+  }
+  function plSetTitle(n) { const t = (n ? '(' + n + ') ' : '') + PL_TITLE; if (document.title !== t) document.title = t; }
+  function plFail(text) { setTx($('.perr'), text); $('.perr').classList.toggle('hidden', !text); }
+  function plNote(text) { setTx($('.pnote'), text); $('.pres').classList.toggle('hidden', !plUndo && !text); }
+
+  async function loadPlans(own) {
+    clearTimeout(plTimer);
+    const seq = ++plSeq;
+    const d = await planApi({ action: 'today' });
+    if (seq !== plSeq) return; // もっと新しい問い合わせか、先生の操作があった
+    if (!token) { plSetTitle(0); return; } // ログアウトした
+    const good = !!(d.ok && d.today);
+    if (good) { plNow = d; plFail(''); drawHead(); if (!plDay) drawList(own === true); } else {
+      plFail((d.error || '読みこめませんでした') + '。' + (plNow ? '下は ' + hm(plNow.now) + ' の表示です。' : '') + '自動でやり直します。');
+      if (!plNow) setTx($('.pst'), 'ON・OFFを読みこめませんでした。');
+    }
+    const n = plNow;
+    const live = !!n && (n.on && n.active || n.students.some(plTrying));
+    const hurry = live && n.students.some((s) => (s.sim ? plTrying(s) : n.on && n.active) && (s.gate === 'wait' || s.help));
+    const ms = !good ? (live ? 6000 : 15000) : hurry ? 6000 : live ? 12000 : 60000;
+    plTimer = setTimeout(plTick, ms);
+  }
+  // 教室の時間中は、ほかのタブを見ている間も題名の人数を直す。それ以外は、見ているときだけ
+  function plTick() {
+    if (!token) { plSetTitle(0); return; }
+    if (document.hidden && !(plNow && plNow.on && plNow.active)) { plTimer = setTimeout(plTick, 5000); return; }
+    loadPlans();
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && token && !$('.plans').classList.contains('hidden')) loadPlans(); });
+  $('.logout').addEventListener('click', () => plSetTitle(0));
+  async function loadPast() {
+    const day = plDay;
+    if (!day) return;
+    const d = await planApi({ action: 'today', date: day });
+    if (plDay !== day) return;
+    if (!d.ok) { plFail((d.error || '読みこめませんでした') + '。「更新」をおしてください。'); return; }
+    plPast = d; plFail(''); drawList(true);
+  }
+  // 先生の操作。送る前に出した問い合わせの返事は使わない（古い表示にもどさない）
+  async function plDo(b) {
+    plSeq++;
+    clearTimeout(plTimer);
+    const d = await planApi(b);
+    plSeq++;
+    return d;
+  }
+
   async function showHist(id) {
-    const row = [...document.querySelectorAll('.prow')].find((x) => x.dataset.id === id);
-    if (!row) return;
-    const h = row.querySelector('.phist');
     const d = await planApi({ action: 'history', id });
-    if (plHist !== id) return;
+    const row = [...document.querySelectorAll('.prow')].find((x) => x.dataset.id === id);
+    if (plHist !== id || !row) return;
+    const h = row.querySelector('.phist');
     h.classList.remove('hidden');
+    if (!d.ok) { if (!h.innerHTML) h.textContent = (d.error || '読みこめませんでした') + '。もう一度、名前をおしてください。'; return; }
     h.innerHTML = (d.days || []).length ? d.days.map((x) => '<div><b>' + mdj(x.date) + '</b>　' + x.tasks.filter((t) => t.done).length + '／' + x.tasks.length + '　' + (x.tasks.map((t) => (t.done ? '✓' : '・') + pesc(t.t)).join('　') || '登録なし') + (x.end && x.end.reason ? '<span class="note">　のこった理由：' + pesc(x.end.reason) + '</span>' : '') + (x.end && x.end.next ? '<span class="note">　次回：' + pesc(x.end.next) + '</span>' : '') + '</div>').join('') : 'まだ記録がありません';
   }
   $('.plist').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-p]');
-    if (!b) return;
+    if (!b || b.getAttribute('aria-disabled') === 'true') return;
     const id = b.closest('.prow').dataset.id;
     const a = b.dataset.p;
-    if (a === 'hist') { const was = plHist; document.querySelectorAll('.phist').forEach((x) => x.classList.add('hidden')); plHist = was === id ? '' : id; if (plHist) showHist(id); return; }
-    b.disabled = true;
-    const d = await planApi({ action: a, id });
-    $('.pnote').textContent = d.ok ? '' : d.error || 'うまくいきませんでした';
-    loadPlans();
+    if (a === 'hist') {
+      const was = plHist;
+      plHist = was === id ? '' : id;
+      document.querySelectorAll('.phist').forEach((x) => { x.classList.add('hidden'); x.textContent = ''; });
+      document.querySelectorAll('.prow [data-p=hist]').forEach((x) => x.setAttribute('aria-expanded', String(x.closest('.prow').dataset.id === plHist)));
+      if (plHist) showHist(id);
+      return;
+    }
+    plBusy.add(id); delete plErr[id]; drawList(true);
+    const d = await plDo({ action: a, id });
+    plBusy.delete(id);
+    if (!d.ok) plErr[id] = 'できませんでした：' + (d.error || '') + '。もう一度おしてください。';
+    drawList(true);
+    loadPlans(true);
   });
-  $('.pload').addEventListener('click', loadPlans);
-  $('.pday').addEventListener('change', loadPlans);
+  $('.pload').addEventListener('click', () => { loadPlans(true); loadPast(); });
+  $('.pday').addEventListener('change', () => { plDay = $('.pday').value; plPast = null; plHist = ''; $('.plist').textContent = ''; drawHead(); if (plDay) loadPast(); else drawList(true); });
   $('.ppass').addEventListener('click', async () => {
-    const d = await planApi({ action: 'passAll' });
-    plUndo = d.ok && d.ids.length ? d.ids : null;
-    $('.pnote').textContent = d.ok ? (d.ids.length ? d.ids.length + '人を通しました（タスクはあとで登録できます）' : '全員もう入っています') : d.error;
-    loadPlans();
+    if (plPassing) return;
+    plPassing = true; plNote(''); drawHead();
+    const d = await plDo({ action: 'passAll' });
+    plPassing = false;
+    const n = d.ok ? (d.ids || []).length : 0;
+    const did = n + '人を許可しました' + (d.made ? '（' + d.made + '人は書いたタスクも登録）' : '');
+    if (n) plUndo = { ids: d.ids, at: Date.now(), did };
+    plNote(!d.ok ? '許可できませんでした：' + (d.error || '') + '。もう一度おしてください。' : n ? did : plUndo ? plUndo.did : '全員もう許可されています'); // 続けて2回おしても、1回目の結果を出したままにする
+    drawHead();
+    loadPlans(true);
   });
-  $('.pundo').addEventListener('click', async () => { const ids = plUndo; plUndo = null; await planApi({ action: 'unpass', ids }); $('.pnote').textContent = '元にもどしました'; loadPlans(); });
-  $('.pon').addEventListener('change', async () => { const d = await planApi({ action: 'setOn', on: $('.pon').checked }); $('.pnote').textContent = d.ok ? (d.on ? '使う設定にしました' : '使わない設定にしました（生徒は登録なしでScratchを使えます）') : d.error; loadPlans(); });
+  $('.pundo').addEventListener('click', async () => {
+    const u = plUndo;
+    if (!u) return;
+    plUndo = null; plNote('もどしています…'); drawHead();
+    const d = await plDo({ action: 'unpass', ids: u.ids });
+    if (!d.ok) plUndo = u;
+    const n = d.n === undefined ? u.ids.length : d.n;
+    plNote(!d.ok ? 'もどせませんでした：' + (d.error || '') + '。もう一度おしてください。' : n ? n + '人を元にもどしました' + (n < u.ids.length ? '（' + (u.ids.length - n) + '人は、もうタスクを進めているのでそのまま）' : '') : 'もどしませんでした（みんな、もうタスクを進めています）');
+    drawHead();
+    loadPlans(true);
+  });
+  $('.pon').addEventListener('click', async () => {
+    if (!plNow || plSw !== null) return;
+    const on = !plNow.on;
+    const say = (k, t) => { const e = $('.psn'); e.className = 'msg psn ' + k + (t ? '' : ' hidden'); setTx(e, t); clearTimeout(plSay); if (k === 'ok' && t) plSay = setTimeout(() => say('ok', ''), 60000); }; // うまくいった知らせは1分で消す
+    plSw = on; say('ok', ''); drawHead();
+    const d = await plDo({ action: 'setOn', on });
+    plSw = null;
+    if (d.ok) plNow.on = !!d.on;
+    drawHead(); // うまくいかなかったら、ここで元の位置にもどる
+    if (!d.ok) say('ng', (on ? 'ONにできませんでした' : 'OFFにできませんでした') + '：' + (d.error || '') + '。もう一度おしてください。');
+    else say('ok', (d.on ? 'ONにしました。' : 'OFFにしました。') + (plNow.active ? (d.on ? '1分ほどで生徒の画面に出ます。' : '生徒の登録の画面は、1分ほどで消えます。') : ''));
+    if (!plDay) drawList(true);
+    loadPlans(true);
+  });
   // ---- みんなの画面（生徒ごとのいちばん新しいスクショ） ----
   const shotUrl = {}; // key → 画像の URL（同じ画像は読みこみ直さない）
   let asTimer = 0;

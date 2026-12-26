@@ -69,7 +69,7 @@ const c3 = await H.mk(1280, 900); const w = await c3.newPage(); w.on('pageerror'
 await w.locator('.plans').screenshot({ path: OUT + 'p9-teacher.png' });
 await w.click('.prow.wait [data-p=ok]'); await g().waitForSelector('.bar', { timeout: 8000 }); ok(/先生がOKしたよ/.test(await g().textContent('.bar')), '先生がOKすると、生徒の画面が自動で始まる');
 await w.click('.prow [data-p=hist] >> nth=0'); await w.waitForTimeout(500); ok(/12月20日|1月17日/.test(await w.textContent('.phist:not(.hidden)')), '先生：これまでの記録');
-w.once('dialog', (d) => d.accept()); await w.click('.ppass'); await w.waitForTimeout(500); ok(/1人を通しました/.test(await w.textContent('.pnote')), '先生：まとめて通す'); await w.click('.pundo'); await w.waitForTimeout(500);
+w.once('dialog', (d) => d.accept()); await w.click('.ppass'); await w.waitForTimeout(500); ok(/1人を許可しました/.test(await w.textContent('.pnote')), '先生：まとめて通す'); await w.click('.pundo'); await w.waitForTimeout(500);
 // 先生が開いたとき・教室の時間の外
 const c4 = await H.mk(); const v = await c4.newPage(); await v.goto('https://scratch.mit.edu/projects/3/editor'); await v.waitForTimeout(600); const h = v.frames().find((x) => x.url().includes('/lock/')); await h.fill('[name=uid]', 'sensei'); await h.fill('.f-login [name=password]', 'pw-123456'); await h.click('.f-login .go'); await v.waitForTimeout(600); ok(await v.locator('#blockai-lock').count() === 0, '先生には出ない');
 H.setTime('2027-01-18T10:00:00'); await q.reload(); await q.waitForTimeout(900); ok(await q.locator('#blockai-lock').count() === 0, '教室の日でなければ、ログインだけで使える');

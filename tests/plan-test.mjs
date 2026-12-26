@@ -172,6 +172,7 @@ r = await X({ action: 'submit', tasks: [{ t: '敵を2体出す' }] }, S4); ok(r.
 await A({ action: 'delete', id: 'kid1' }, T); t = await X({ action: 'history', id: 'kid1' }, T); ok(!t.days.length, '生徒を消すと、登録も消える');
 // OFF でも、シミュレーション用の生徒だけは動く
 await X({ action: 'setOn', on: false }, T); r = await X({ action: 'get' }, S4); ok(r.active && r.sim, 'OFF のあいだも、シミュレーション用の生徒で試せる'); r = await X({ action: 'get' }, S2); ok(!r.active, '（ほかの生徒は止めない）');
+await X({ action: 'setOn', on: true }, T); t = await X({ action: 'passAll' }, T); ok(!t.ids.some((x) => /^kid/.test(x)) && !(await X({ action: 'today' }, T)).students.some((x) => !x.sim && x.gate), 'まとめて許可：教室の時間の外では、本物の生徒の記録を作らない'); await X({ action: 'setOn', on: false }, T);
 await X({ action: 'reset', id: 'sim01' }, T); t = await X({ action: 'passAll' }, T); ok(!t.ids.includes('sim01'), 'まとめて許可：ためしていないときは、シミュレーション用の生徒をふくめない');
 aiMode = 'down'; await X({ action: 'submit', tasks: [{ t: '宝箱を置く' }] }, S4); t = await X({ action: 'passAll' }, T); ok(t.ids.includes('sim01'), 'まとめて許可：ためしているときは、ふくめる'); aiMode = 'ok';
 // 部品

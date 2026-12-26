@@ -73,15 +73,21 @@ async function student(env, D, s, b) {
       const used = new Set(p ? p.tasks.filter((t) => t.done).map((t) => t.id) : []);
       const draft = list.map((x) => { let id = x.id; if (!id || used.has(id) || id > n) id = ++n; used.add(id); return { id, t: x.t, ok: known.has(x.t) || P.isTap(x.t), tries: (old(id) || {}).tries || 0 }; });
       const ask = draft.filter((x) => !x.ok);
+      const before = P.approved(p);
       let ai = true;
       if (ask.length) {
+        // AI を待っているあいだに先生が許可したら、待つのをやめる
+        let wait = !before;
+        const passed = (async () => { while (wait) { await new Promise((k) => setTimeout(k, 2000)); if (wait && P.approved(await P.readPlan(D, s.id, date))) return null; } return new Promise(() => {}); })();
+        passed.catch(() => {});
+        let skip = false;
         try {
-          const r = await P.checkTasks(env, ask, await workInfo(D, s.id, win, now), quick);
-          ask.forEach((x) => grade(x, r[x.id]));
-        } catch (e) { ai = false; console.log('plan check', e && e.message); ask.forEach((x) => { x.q = ''; x.opts = []; }); }
-        if (ai || !quick) await P.noteAi(D, ai, conf, Date.now());
+          const check = P.checkTasks(env, ask, await workInfo(D, s.id, win, now), quick);
+          const r = before ? await check : await Promise.race([check, passed.catch(() => new Promise(() => {}))]);
+          if (r) ask.forEach((x) => grade(x, r[x.id])); else { skip = true; check.catch(() => {}); }
+        } catch (e) { ai = false; console.log('plan check', e && e.message); ask.forEach((x) => { x.q = ''; x.opts = []; }); } finally { wait = false; }
+        if (!skip && (ai || !quick)) await P.noteAi(D, ai, conf, Date.now());
       }
-      const before = P.approved(p);
       return upd((q) => {
         q.n = Math.max(q.n, n); q.draft = draft; q.msg = '';
         if (sig && !q.sig) q.sig = sig;
@@ -210,8 +216,10 @@ async function teacher(env, D, b) {
   }
   if (b.action === 'passAll') {
     // まだの全員を通す。書いてあるタスクはそのまま登録し、まだの子はあとで足せる。シミュレーション用の生徒は、ためしている途中のときだけ
+    //  教室の時間の外や OFF のときは、本物の生徒の記録にはさわらない
+    const live = (await P.planCfg(D, now)).on && classTime(await getClassCfg(env), now);
     const got = await Promise.all((await listStudents(env)).map(async (u) => {
-      if (u.sim && !(await P.readPlan(D, u.id, today))) return null;
+      if (u.sim ? !(await P.readPlan(D, u.id, today)) : !live) return null;
       let r = 0;
       await P.updatePlan(D, u.id, today, (p) => { r = P.passOne(p, now); return r > 0; });
       return r ? { id: u.id, r } : null;
